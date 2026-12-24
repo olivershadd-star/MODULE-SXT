@@ -27,10 +27,9 @@ jobs:
           D="MODULE-SXT-v$V-Windows"
           mkdir -p "$D"
           cp -r "build/MS2_artefacts/Release/VST3/MODULE-SXT.vst3" "$D/"
-          python surge-presets/copier.py libs/surge/resources/data surge-presets/liste.tsv "$D/MODULE-SXT.vst3/Contents/Resources/Presets Surge"
           cp "build/MS2_artefacts/Release/Standalone/MODULE-SXT.exe" "$D/MODULE-SXT-Standalone.exe" || true
           cat > "$D/LISEZ-MOI.txt" <<'TXT'
-          MODULE-SXT - synthe hybride : moteur Surge XT + oscillateur MS2 - ANKS Labs (gratuit, licence GPL-3.0)
+          MODULE-SXT - synthe sur le moteur Surge XT - ANKS Labs (gratuit, licence GPL-3.0)
 
           INSTALLATION (VST3, Windows 64 bits)
           1. Copie le dossier "MODULE-SXT.vst3" dans :
@@ -43,13 +42,12 @@ jobs:
              et choisis ta sortie audio (et ton clavier MIDI s'il y en a un).
           2. Le clavier est affiche en bas (touches de l'ordinateur : A Z E R T... / Q S D F G...).
           3. Bouton SEQUENCEUR en haut, puis PLAY pour lancer le sequenceur.
-          4. Garde MODULE-SXT-Standalone.exe a cote du dossier MODULE-SXT.vst3 (ou installe le VST3) :
-             c'est dans MODULE-SXT.vst3 que se trouvent les presets Surge.
 
           PRESETS SURGE
-          2386 sons de Surge XT (basses, sequences, rythmes, percussions, leads, nappes,
-          atmospheres, textures...) sont ranges dans MODULE-SXT.vst3\Contents\Resources\Presets Surge.
-          Dans MODULE-SXT : clic sur le nom du preset > SURGE > famille > auteur.
+          250 sons de Surge XT choisis (basses, sequences, rythmes, leads, nappes,
+          ambient, textures indus, IDM) sont ranges DANS le programme : l'application autonome et le VST3
+          les contiennent deja, rien a copier.
+          Dans MODULE-SXT : clic sur le nom du preset > famille.
           Ces sons sont ceux de Surge XT et de leurs auteurs (licence GPL-3.0 / CC0 selon les banques).
 
           LICENCE
@@ -69,7 +67,7 @@ jobs:
           V="${{ github.event.inputs.version }}"
           gh release create "v$V" "MODULE-SXT-v$V-Windows.zip" "MODULE-SXT-Standalone-v$V.exe" --title "MODULE-SXT v$V" --latest \
             --notes "## Quoi telecharger
-          - **MODULE-SXT-Standalone-v$V.exe** : l'application autonome seule, sans les presets Surge (pour les avoir, prends le zip).
-          - **MODULE-SXT-v$V-Windows.zip** : le plugin VST3 pour Ableton + l'application autonome + 2386 presets Surge (copie le dossier MODULE-SXT.vst3 dans C:\\Program Files\\Common Files\\VST3, puis Rescan dans Ableton). Un LISEZ-MOI est dedans.
+          - **MODULE-SXT-Standalone-v$V.exe** : l'application autonome, avec les 250 presets Surge dedans. Tu la telecharges, tu la lances, rien a installer.
+          - **MODULE-SXT-v$V-Windows.zip** : le plugin VST3 pour Ableton (presets Surge dedans) + l'application autonome (copie le dossier MODULE-SXT.vst3 dans C:\\Program Files\\Common Files\\VST3, puis Rescan dans Ableton). Un LISEZ-MOI est dedans.
 
           Build ${{ github.run_number }}."

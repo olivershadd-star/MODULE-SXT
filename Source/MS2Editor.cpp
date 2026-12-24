@@ -2,7 +2,6 @@
  * MS2 (ANKS Labs) : la page cockpit qui pilote le moteur Surge. GPL-3.0-or-later.
  */
 #include "MS2Editor.h"
-#include "MS2Oscillator.h"
 
 namespace
 {
@@ -331,7 +330,6 @@ struct MS2Editor::Content : public juce::Component, public juce::DragAndDropCont
     juce::TextButton* lfoBtn[12] {};
     juce::TextButton* fxBtn[4] {};
     juce::TextButton* pageBtn[2] {};
-    juce::ComboBox ms2Tables[3][2];
     std::unique_ptr<juce::MidiKeyboardComponent> keyboard;
     std::unique_ptr<StepGrid> stepGrid;
     juce::String flash;
@@ -530,7 +528,7 @@ struct MS2Editor::Content : public juce::Component, public juce::DragAndDropCont
     }
 
     //==========================================================================
-    // Un bloc d'oscillateur : type, puis ses réglages (MS2 : 3 tables, MORPH, WARP...)
+    // Un bloc d'oscillateur : type, puis ses réglages
     //==========================================================================
     void buildOsc (int o)
     {
@@ -544,33 +542,13 @@ struct MS2Editor::Content : public juce::Component, public juce::DragAndDropCont
         combo ([&osc] { return &osc.type; }, x0 + 150, 55, 142, [] (int t) { return t != ot_string && t != ot_audioinput; }, &oscComps[o]);
 
         int y = 84;
-        if (type == ot_ms2)
-        {
-            combo ([&osc] { return &osc.p[MS2Oscillator::ms2_table]; }, x0 + 8, y, 92, {}, &oscComps[o]);
-            for (int k = 0; k < 2; ++k)
-            {
-                auto& cb = ms2Tables[o][k];
-                cb.clear (juce::dontSendNotification);
-                cb.addItemList (WavetableBank::tableNames(), 1);
-                cb.onChange = [this, o]
-                {
-                    proc.setMS2Tables (0, o, ms2Tables[o][0].getSelectedId() - 1, ms2Tables[o][1].getSelectedId() - 1);
-                };
-                addAndMakeVisible (cb);
-                cb.setBounds (x0 + 104 + k * 96, y, 92, 22);
-            }
-            y += 28;
-        }
-        else
-            for (auto& cb : ms2Tables[o]) cb.setVisible (false);
-
         // réglages : listes pour les choix, potards pour le reste
         // d'abord les listes (choix), côte à côte ; ensuite les potards
         int cx = 0;
         for (int k = 0; k < n_osc_params; ++k)
         {
             auto* p = &osc.p[k];
-            if (p->ctrltype == ct_none || (type == ot_ms2 && k == MS2Oscillator::ms2_table) || ! p->is_discrete_selection()) continue;
+            if (p->ctrltype == ct_none || ! p->is_discrete_selection()) continue;
             auto keep = [p] (int i)
             {
                 if (p->ctrltype != ct_twist_engine) return true;
@@ -587,7 +565,6 @@ struct MS2Editor::Content : public juce::Component, public juce::DragAndDropCont
         {
             auto* p = &osc.p[k];
             if (p->ctrltype == ct_none) continue;
-            if (type == ot_ms2 && k == MS2Oscillator::ms2_table) continue;
             if (p->is_discrete_selection())
             {
                 continue;
@@ -600,19 +577,6 @@ struct MS2Editor::Content : public juce::Component, public juce::DragAndDropCont
         knob ([&osc] { return &osc.octave; }, "OCTAVE", x0 + 8 + kx * 72, y + 4 + ky * 74, role, 68, &oscComps[o]);
         if (++kx == 4) { kx = 0; ++ky; }
         knob ([&osc] { return &osc.pitch; }, "ACCORD", x0 + 8 + kx * 72, y + 4 + ky * 74, role, 68, &oscComps[o]);
-        refreshMS2Tables (o);
-    }
-
-    void refreshMS2Tables (int o)
-    {
-        auto& osc = sc().osc[o];
-        if (osc.type.val.i != ot_ms2) return;
-        for (int k = 0; k < 2; ++k)
-        {
-            const int v = osc.extraConfig.nData >= 2 ? (int) osc.extraConfig.data[k] : k + 1;
-            if (ms2Tables[o][k].getSelectedId() != v + 1)
-                ms2Tables[o][k].setSelectedId (v + 1, juce::dontSendNotification);
-        }
     }
 
     //==========================================================================
@@ -679,7 +643,6 @@ struct MS2Editor::Content : public juce::Component, public juce::DragAndDropCont
     {
         for (int o = 0; o < 3; ++o)
             if (sc().osc[o].type.val.i != oscTypeShown[o]) buildOsc (o);
-            else refreshMS2Tables (o);
         if (proc.patch().fx[fxSlots[fxSlot]].type.val.i != fxTypeShown) buildFx();
         if (sc().lfo[lfoIndex].shape.val.i != lfoShapeShown) buildLfo();
         for (auto* k : knobs) k->refresh();
@@ -740,47 +703,28 @@ struct MS2Editor::Content : public juce::Component, public juce::DragAndDropCont
         mine.addItem (19002, "Ouvrir le dossier des presets");
         menu.addSubMenu ("MES PRESETS", mine);
         menu.addSeparator();
-        juce::StringArray cats;
+        // Init, puis les familles de sons Surge directement (famille > sons)
         for (int i = 0; i < MS2Processor::getNumFactoryPresets(); ++i)
-            cats.addIfNotAlreadyThere (MS2Processor::getFactoryPresetCategory (i));
-        for (auto& c : cats)
-        {
-            juce::PopupMenu sub;
-            for (int i = 0; i < MS2Processor::getNumFactoryPresets(); ++i)
-                if (MS2Processor::getFactoryPresetCategory (i) == c)
-                    sub.addItem (1 + i, MS2Processor::getFactoryPresetName (i), true, i == proc.getFactoryIndex());
-            menu.addSubMenu (c, sub);
-        }
-        // bibliothèque Surge : famille > auteur > sons
+            menu.addItem (1 + i, MS2Processor::getFactoryPresetName (i), true, i == proc.getFactoryIndex());
+        menu.addSeparator();
         {
             const auto& lib = MS2Processor::library();
             const int nf = MS2Processor::getNumFactoryPresets();
-            juce::PopupMenu surgeMenu;
             if (lib.empty())
-                surgeMenu.addItem (19998, "(dossier Presets Surge introuvable)", false);
+                menu.addItem (19998, "(presets Surge introuvables)", false);
             size_t i = 0;
             while (i < lib.size())
             {
                 const auto fam = lib[i].family;
                 juce::PopupMenu famMenu;
-                int famCount = 0;
+                int c = 0;
                 while (i < lib.size() && lib[i].family == fam)
                 {
-                    const auto author = lib[i].author;
-                    juce::PopupMenu authMenu;
-                    int c = 0;
-                    while (i < lib.size() && lib[i].family == fam && lib[i].author == author)
-                    {
-                        authMenu.addItem (100000 + (int) i, lib[i].name, true, proc.getFactoryIndex() == nf + (int) i);
-                        ++i; ++c;
-                    }
-                    famMenu.addSubMenu (author + "  (" + juce::String (c) + ")", authMenu);
-                    famCount += c;
+                    famMenu.addItem (100000 + (int) i, lib[i].name + "   - " + lib[i].author, true, proc.getFactoryIndex() == nf + (int) i);
+                    ++i; ++c;
                 }
-                surgeMenu.addSubMenu (fam + "  (" + juce::String (famCount) + ")", famMenu);
+                menu.addSubMenu (fam + "  (" + juce::String (c) + ")", famMenu);
             }
-            menu.addSeparator();
-            menu.addSubMenu ("SURGE  (" + juce::String ((int) lib.size()) + " sons)", surgeMenu);
         }
         juce::Component::SafePointer<Content> safe (this);
         menu.showMenuAsync (juce::PopupMenu::Options(), [safe] (int r)

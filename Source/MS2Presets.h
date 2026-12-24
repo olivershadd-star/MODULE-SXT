@@ -1,6 +1,6 @@
 #pragma once
 /*
- * MS2 (ANKS Labs) : fabrication des sons dans le moteur Surge (presets d'usine, conversion des anciens sons MS2).
+ * MS2 (ANKS Labs) : fabrication des sons dans le moteur Surge (preset Init).
  * GPL-3.0-or-later.
  */
 #include "SurgeSynthesizer.h"
@@ -20,8 +20,6 @@ struct MS2Builder
 
     // oscillateurs (0, 1, 2)
     void oscType (int o, int type);
-    void ms2 (int o, int t1, int t2, int t3, float pos, float morph = 0.0f);
-    void ms2Warp (int o, int mode, float amount);
     void unison (int o, int voices, float detuneCents);
     void oscPitch (int o, int octave, float semitones);
     void level (int o, float v);                   // 0..1
@@ -73,12 +71,4 @@ namespace MS2Presets
     };
     const std::vector<Def>& factory();
 
-    // anciens sons MS2 (0.x) : réglages par nom -> son dans le nouveau moteur
-    void fromLegacy (MS2Builder& b, const std::map<juce::String, float>& values, const juce::String& curves);
-    // les 57 presets d'usine de MS2 0.6 (données d'origine)
-    int numLegacyFactory();
-    const char* legacyName (int i);
-    const char* legacyCategory (int i);
-    std::map<juce::String, float> legacyValues (int i);
-    const char* legacyCurves (int i);
 }

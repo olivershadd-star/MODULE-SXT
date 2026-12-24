@@ -1,6 +1,6 @@
 # MODULE-SXT
 
-**Synthétiseur hybride, gratuit et libre : le moteur de Surge XT avec l'oscillateur, le séquenceur, les sons et la page cockpit de MS2, sous un nouveau nom.** Plugin **VST3** pour Ableton Live et **application autonome**, pour Windows 64 bits. Par **ANKS Labs**.
+**Synthétiseur gratuit et libre : le moteur de Surge XT, avec une page cockpit, un séquenceur et 250 presets Surge choisis pour la techno, l'indus, l'électro, l'ambient et l'IDM.** Plugin **VST3** pour Ableton Live et **application autonome**, pour Windows 64 bits. Par **ANKS Labs**.
 
 [![Télécharger la dernière version](https://img.shields.io/badge/T%C3%A9l%C3%A9charger-derni%C3%A8re%20version-2ea44f?style=for-the-badge)](../../releases/latest)
 
@@ -10,14 +10,12 @@
 
 ## Ce que c'est
 
-MODULE-SXT est pensé pour l'électro, la techno et l'industriel : basses, textures, nappes, sons robotiques ou malsains. C'est la suite de MS2 : il tourne sur le moteur de **Surge XT**, et MS2 s'y fond en pièces natives :
+MODULE-SXT est pensé pour l'électro, la techno et l'industriel : basses, textures, nappes, sons robotiques ou malsains. Il tourne sur le moteur de **Surge XT** :
 
-- **L'oscillateur MS2** (41 tables générées + 16 tables AKWF, MORPH sur 3 tables, 10 déformations WARP, unisson) devient un type d'oscillateur du moteur, à côté de Classic, Modern, Wavetable, FM, Twist…
-- **Trois oscillateurs**, chacun avec le type de ton choix, **deux filtres** parmi plus de 30 modèles, **plus de 40 saturations**, **12 LFO** (dont MSEG), **4 emplacements d'effets** parmi une trentaine (Nimbus, Combulator, Treemonster, Bonsai, réverbes, delays…).
-- **Une seule page « cockpit »** à la MS2 : on module en **glissant une source sur un potard**.
-- **Le séquenceur de MS2** (jusqu'à 64 pas, 8 motifs, voie MOD) et le clavier à l'écran.
-- **65 presets d'usine** : les 56 sons de MS2 0.6 convertis + 8 sons **HYBRIDE** + Init. Tes anciens presets MS2 (`.mspreset`) se rouvrent, convertis.
-- **2 383 presets de Surge XT** choisis pour la techno, l'indus, l'électro, l'EBM, l'ambient et l'IDM (basses, séquences, rythmes, percussions, leads, nappes, atmosphères, textures…), rangés par famille puis par auteur. Ils sonnent comme dans Surge, puisque c'est le même moteur. Sont écartés : les imitations d'instruments acoustiques, la modélisation physique, les sons qui ont besoin d'une entrée audio.
+- **Trois oscillateurs** de Surge (Classic, Modern, Wavetable, Window, Sine, FM2, FM3, S&H, Alias, Twist), **deux filtres** parmi plus de 30 modèles, **plus de 40 saturations**, **12 LFO** (dont MSEG), **4 emplacements d'effets** parmi une trentaine (Nimbus, Combulator, Treemonster, Bonsai, réverbes, delays…).
+- **Une seule page « cockpit »** : on module en **glissant une source sur un potard**.
+- **Un séquenceur** (jusqu'à 64 pas, 8 motifs, voie MOD) et le clavier à l'écran.
+- **250 presets de Surge XT** choisis pour la techno, l'indus, l'électro, l'EBM, l'ambient et l'IDM, rangés en 8 familles, **dans le programme** : l'application autonome les a, rien à copier. Ils sonnent comme dans Surge, puisque c'est le même moteur.
 - **Gratuit**, sans banque de sons. Dans Ableton, il apparaît sous *Plug-ins > VST3 > ANKS Labs*.
 
 ## Installer en 3 étapes
@@ -26,8 +24,8 @@ Clique sur le bouton vert **Télécharger** en haut de cette page. Dans « Asset
 
 | Fichier | À quoi ça sert |
 |---|---|
-| `MODULE-SXT-Standalone-vX.exe` | **L'application autonome seule**, sans les presets Surge (pour les avoir, prends le zip). |
-| `MODULE-SXT-vX-Windows.zip` | Le **plugin VST3** pour Ableton, avec l'application, les 2 383 presets Surge, un LISEZ-MOI, le mode d'emploi et la licence. |
+| `MODULE-SXT-Standalone-vX.exe` | **L'application autonome**, avec les 250 presets dedans. Tu la télécharges, tu la lances, rien à installer. |
+| `MODULE-SXT-vX-Windows.zip` | Le **plugin VST3** pour Ableton, avec l'application, un LISEZ-MOI, le mode d'emploi et la licence. |
 
 **Plugin dans Ableton**
 1. Télécharge `MODULE-SXT-vX-Windows.zip`, clic droit, *Extraire tout*.
@@ -40,7 +38,7 @@ Clique sur le bouton vert **Télécharger** en haut de cette page. Dans « Asset
 
 | Bloc | Contenu |
 |---|---|
-| **OSC 1 / 2 / 3** | Type au choix (MS2, Classic, Modern, Wavetable, Window, Sine, FM2, FM3, S&H, Alias, Twist). L'oscillateur MS2 : 3 tables + MORPH, POSITION, WARP, unisson. |
+| **OSC 1 / 2 / 3** | Type au choix (Classic, Modern, Wavetable, Window, Sine, FM2, FM3, S&H, Alias, Twist). |
 | **MIXEUR / FM** | Niveaux, bruit coloré, deux ring mods, FM entre oscillateurs. |
 | **FILTRES / SATURATION** | 2 filtres (Ladder, OB-Xd, K35, Diode, Comb, Warp, Tri-pole…), 8 branchements, waveshaper, réinjection. |
 | **ENVELOPPES / JEU** | Volume et filtre ; poly / mono, glide, bend, dérive, vélocité, largeur. |
@@ -54,6 +52,7 @@ Tous les réglages du moteur sont automatisables dans Ableton.
 
 | Version | Contenu |
 |---|---|
+| **1.1.0** | **Moteur Surge seul** : l'oscillateur MS2 et tous les anciens sons MS sont retirés. **250 presets Surge** choisis (8 familles), rangés **dans le programme** : l'application autonome les a. |
 | **1.0.1** | Le synthé prend le nom du dépôt : **MODULE-SXT** (nom dans Ableton, fichiers, en-tête). |
 | 1.0.0 | **Première version dans ce dépôt** (encore nommée MS2) : le moteur est celui de Surge XT 1.3.4, avec l'oscillateur MS2 intégré au moteur ; page cockpit (types d'oscillateur, 2 filtres, waveshaper, 12 LFO, 4 effets, sources à glisser) ; séquenceur MS2 ; 56 sons de MS2 0.6 convertis + 8 sons HYBRIDE ; **2 383 presets de Surge XT** (menu SURGE > famille > auteur) ; anciens projets et presets MS2 convertis au chargement. Licence GPL-3.0. |
 | *versions précédentes* | *dans le dépôt MS2 :* |
@@ -65,7 +64,7 @@ Les versions 0.x restent téléchargeables dans *Releases*.
 
 ## Licence et crédits
 
-MODULE-SXT est un **logiciel libre sous licence GPL-3.0** (fichier [LICENSE](LICENSE)). Son moteur est **Surge XT** (Surge Synth Team, https://github.com/surge-synthesizer/surge), à l'origine créé par Claes Johanson / Vember Audio, avec ses bibliothèques (sst-filters, sst-waveshapers, sst-effects, Mutable Instruments Plaits et Clouds, Airwindows, LuaJIT…). MODULE-SXT utilise Surge XT 1.3.4 sans modification, sauf un petit correctif qui ajoute l'oscillateur MS2 ([surge-patch/ms2-surge.patch](surge-patch/ms2-surge.patch)). Tables AKWF : Adventure Kid Waveforms, CC0.
+MODULE-SXT est un **logiciel libre sous licence GPL-3.0** (fichier [LICENSE](LICENSE)). Son moteur est **Surge XT** (Surge Synth Team, https://github.com/surge-synthesizer/surge), à l'origine créé par Claes Johanson / Vember Audio, avec ses bibliothèques (sst-filters, sst-waveshapers, sst-effects, Mutable Instruments Plaits et Clouds, Airwindows, LuaJIT…). MODULE-SXT utilise Surge XT 1.3.4 sans modification (seul un petit correctif de compilation : [surge-patch/surge-build.patch](surge-patch/surge-build.patch)).
 
 ## Compiler soi-même
 

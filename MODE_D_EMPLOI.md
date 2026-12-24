@@ -1,13 +1,13 @@
 # MODULE-SXT — Mode d'emploi
 
-*MODULE-SXT par ANKS Labs, version 1.0.x (la suite de MS2). Synthé hybride : le moteur de Surge XT, l'oscillateur, le séquenceur, les sons et la page cockpit de MS2.*
+*MODULE-SXT par ANKS Labs, version 1.1.x. Le moteur de Surge XT, avec une page cockpit, un séquenceur et 250 presets Surge choisis.*
 
 ---
 
 ## 1. En deux minutes
 
 1. Ouvre MODULE-SXT dans Ableton (Plug-ins > VST3 > ANKS Labs > MODULE-SXT) et joue quelques notes.
-2. Clique sur le **nom du preset** en haut : les sons sont rangés par catégorie. **HYBRIDE** montre ce que l'oscillateur MS2 fait de nouveau avec le moteur Surge.
+2. Clique sur le **nom du preset** en haut : les 250 sons Surge sont rangés par famille (BASSES, SEQUENCES / STABS, RYTHMES / PERCUSSIONS, LEADS, NAPPES, AMBIENT / ATMOSPHERES, TEXTURES / INDUS, IDM / EXPERIMENTAL).
 3. Les flèches `<` `>` passent d'un preset à l'autre ; **VARIER** fait bouger le son (Maj + clic = plus fort).
 4. Tourne les potards : on glisse vers le haut ou le bas, **Maj** pour aller finement, **double-clic** pour revenir à la valeur par défaut.
 5. Pour faire bouger un potard tout seul : **glisse une pastille** de la zone MODULATION (LFO 1, ENV FILTRE, MACRO 1…) **sur le potard**.
@@ -33,7 +33,6 @@ Chaque oscillateur a un **type** (liste en haut à droite du bloc). Le bloc se r
 
 | Type | En deux mots |
 |---|---|
-| **MS2** | les tables d'onde de MS2 (41 tables générées + 16 tables AKWF), **MORPH** sur 3 tables, 10 déformations **WARP**, unisson |
 | Classic, Modern | formes analogiques (scie, carré, triangle), sync, sous-oscillateur |
 | Wavetable, Window | tables d'onde de Surge (tu peux charger les tiennes avec Surge) |
 | Sine, FM2, FM3 | sinus et FM |
@@ -41,14 +40,6 @@ Chaque oscillateur a un **type** (liste en haut à droite du bloc). Le bloc se r
 | Twist | les moteurs de synthèse du module Plaits (sauf les moteurs de modélisation physique) |
 
 L'entrée audio et l'oscillateur String de Surge (modélisation physique) ne sont pas proposés.
-
-### L'oscillateur MS2
-
-- **Trois listes de tables** : table 1, table 2, table 3. **MORPH** passe de l'une à l'autre : 0 = table 1, 50 % = table 2, 100 % = table 3.
-- **POSITION** balaie les formes d'onde à l'intérieur de la table.
-- **WARP** (liste) choisit la déformation de phase : BEND+, BEND-, SYNC, MIRROR, ASYM, FLIP, QUANT, PWM, WOBBLE. Le potard **WARP** règle sa quantité.
-- **DESACCORD** et **VOIX** : l'unisson (1 à 16 voix).
-- Comme tout oscillateur de Surge, il peut être **modulé en FM** par l'oscillateur suivant (MIXEUR / FM).
 
 ---
 
@@ -99,7 +90,7 @@ L'entrée audio et l'oscillateur String de Surge (modélisation physique) ne son
 
 Choisis le LFO avec les boutons **LFO 1 … LFO 6, S1 … S6**. Tu règles : la **forme** (sinus, triangle, carré, rampe, bruit, S&H, enveloppe, step seq, **MSEG**, formule), le **déclenchement** (à chaque note, libre, au hasard), **unipolaire** ou non, **VITESSE**, **QUANTITE**, **FORME** (déformation), **PHASE**, puis son enveloppe (DELAI, ATTAQUE, TENUE, DECAY, MAINTIEN, RELACHE).
 
-Les sons convertis depuis MS2 0.x utilisent des **MSEG** pour les anciennes courbes de la vue MOD. Dans cette version, la page cockpit ne contient pas encore d'éditeur de MSEG point par point.
+Dans cette version, la page cockpit ne contient pas encore d'éditeur de MSEG point par point.
 
 ---
 
@@ -121,16 +112,14 @@ Bouton **SEQUENCEUR** en haut. La grille fait jusqu'à 4 mesures de 16 pas.
 
 ---
 
-## 10. Presets, VARIER, compatibilité
+## 10. Presets et VARIER
 
-- **SURGE** (dans le menu des presets) : 2 383 sons de Surge XT, rangés par **famille** (BASSES, SÉQUENCES / ARPÈGES, RYTHMES, PERCUSSIONS, LEADS, NAPPES, ATMOSPHÈRES / AMBIENT, FX / TEXTURES, PLUCKS, ACCORDS, EXPÉRIMENTAL, CLAVIERS, POLYSYNTHS) puis par **auteur**. Les flèches `<` `>` continuent dans ces sons après les sons d'usine. Certains utilisent les deux scènes de Surge (deux sons superposés) : ils jouent normalement, mais le cockpit ne montre que le premier. Ils sont dans le dossier `MODULE-SXT.vst3\Contents\Resources\Presets Surge` : l'application autonome les trouve si elle est posée à côté du dossier MODULE-SXT.vst3, ou si le VST3 est installé.
+- **Les presets** : **Init** (un oscillateur Classic, point de départ), puis **250 sons de Surge XT** choisis pour la techno, l'indus, l'électro, l'EBM, l'ambient et l'IDM, rangés en 8 familles. Ils sont **dans le programme** (application autonome et VST3) : rien à copier. Ils sonnent comme dans Surge, puisque c'est le même moteur. Les flèches `<` `>` passent de l'un à l'autre.
+- Certains utilisent les deux scènes de Surge (deux sons superposés) : ils jouent normalement, mais le cockpit ne montre que le premier.
 - **MES PRESETS** (dans le menu des presets) : enregistrer le son actuel, rouvrir tes sons, ouvrir le dossier (Documents\ANKS Labs\MODULE-SXT\Presets).
-- Les presets que tu avais enregistrés avec MS2 0.x (fichiers `.mspreset`) apparaissent aussi dans MES PRESETS : ils sont **convertis** au chargement.
-- Les **projets Ableton** faits avec MS2 restent liés à MS2 : MODULE-SXT est un autre plugin pour Ableton. Garde MS2 installé pour les rouvrir.
-- Les 56 sons d'usine de MS2 0.6 sont présents, convertis, et 8 sons **HYBRIDE** s'y ajoutent.
 
 ---
 
 ## 11. Licence et crédits
 
-MODULE-SXT est un logiciel libre sous licence **GPL-3.0**. Son moteur est celui de **Surge XT**, créé par Claes Johanson (Vember Audio) et développé par la Surge Synth Team (https://github.com/surge-synthesizer/surge), avec les bibliothèques sst-filters, sst-waveshapers, sst-effects, Mutable Instruments (Plaits, Clouds), Airwindows et d'autres listées dans le dépôt de Surge. Les tables AKWF (Adventure Kid Waveforms) sont sous licence CC0.
+MODULE-SXT est un logiciel libre sous licence **GPL-3.0**. Son moteur est celui de **Surge XT**, créé par Claes Johanson (Vember Audio) et développé par la Surge Synth Team (https://github.com/surge-synthesizer/surge), avec les bibliothèques sst-filters, sst-waveshapers, sst-effects, Mutable Instruments (Plaits, Clouds), Airwindows et d'autres listées dans le dépôt de Surge.

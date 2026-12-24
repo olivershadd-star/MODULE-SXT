@@ -18,7 +18,7 @@ static int check (bool surge)
     const int nf = MS2Processor::getNumFactoryPresets();
     const auto& lib = MS2Processor::library();
     const int first = surge ? nf : 0, last = surge ? nf + (int) lib.size() : nf;
-    if (surge) std::printf ("bibliotheque Surge : %s, %d sons\n", MS2Processor::libraryFolder().getFullPathName().toRawUTF8(), (int) lib.size());
+    if (surge) std::printf ("bibliotheque Surge : %s, %d sons\n", MS2Processor::librarySource().toRawUTF8(), (int) lib.size());
     for (int p = first; p < last; ++p)
     {
         proc.loadAnyPreset (p);
@@ -67,8 +67,7 @@ static int snap (const juce::String& dir)
     juce::File out (dir);
     out.createDirectory();
     MS2Processor proc;
-    for (int i = 0; i < MS2Processor::getNumFactoryPresets(); ++i)
-        if (MS2Processor::getFactoryPresetName (i) == "Nuage Gresil") proc.loadFactoryPreset (i);
+    if (! MS2Processor::library().empty()) proc.loadLibraryPreset (0);
     std::unique_ptr<juce::AudioProcessorEditor> ed (proc.createEditor());
     auto* e = dynamic_cast<MS2Editor*> (ed.get());
     for (int page = 0; page < 2; ++page)

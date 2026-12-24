@@ -85,7 +85,6 @@ public:
     void beginGesture (Parameter* p);
     void endGesture (Parameter* p);
     void setOscType (int scene, int osc, int type);            // change le type d'un oscillateur (appliqué au prochain bloc)
-    void setMS2Tables (int scene, int osc, int t2, int t3);     // tables 2 et 3 du MORPH de l'oscillateur MS2
     void setFxType (int slot, int type);
 
     // --- Presets
@@ -102,9 +101,9 @@ public:
     void mutate (float amount);                                   // VARIER
 
     // Bibliothèque de presets Surge XT (dossier « Presets Surge » livré avec MS2) : famille > auteur > nom
-    struct LibraryEntry { juce::String family, author, name; juce::File file; };
+    struct LibraryEntry { juce::String family, author, name, path; };
     static const std::vector<LibraryEntry>& library();
-    static juce::File libraryFolder();                           // dossier trouvé (ou fichier inexistant)
+    static juce::String librarySource();                         // d'où viennent les sons (pour l'outil de test)
     void loadLibraryPreset (int i);
     int getNumAllPresets() const { return getNumFactoryPresets() + (int) library().size(); }
     void loadAnyPreset (int globalIndex);                         // 0..usine-1 : sons MS2 ; ensuite : bibliothèque Surge

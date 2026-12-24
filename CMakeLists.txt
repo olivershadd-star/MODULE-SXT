@@ -10,7 +10,7 @@ if(NOT CMAKE_BUILD_TYPE)
   set(CMAKE_BUILD_TYPE "Release" CACHE STRING "" FORCE)
 endif()
 
-project(MS2 VERSION 1.0.1 LANGUAGES C CXX ASM)
+project(MS2 VERSION 1.1.0 LANGUAGES C CXX ASM)
 
 set(MS2_BUILD 0 CACHE STRING "Numéro de build")
 
@@ -18,13 +18,13 @@ set(MS2_BUILD 0 CACHE STRING "Numéro de build")
 # Moteur : Surge XT 1.3.4 (GPL-3.0), en sous-module dans libs/surge
 # ----------------------------------------------------------------------------
 set(MS2_SURGE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/libs/surge" CACHE PATH "Sources de Surge XT")
-set(MS2_SURGE_PATCH "${CMAKE_CURRENT_SOURCE_DIR}/surge-patch/ms2-surge.patch")
+set(MS2_SURGE_PATCH "${CMAKE_CURRENT_SOURCE_DIR}/surge-patch/surge-build.patch")
 
 if(NOT EXISTS "${MS2_SURGE_DIR}/libs/tuning-library/README.md")
   message(FATAL_ERROR "Sous-modules absents : lance  git submodule update --init --recursive")
 endif()
 
-# Petit correctif de Surge : ajoute l'oscillateur MS2 (type, noms, types de réglages). Appliqué une seule fois.
+# Petit correctif de compilation de Surge (pas d'outil pluginval, avertissements non bloquants). Appliqué une seule fois.
 find_package(Git REQUIRED)
 execute_process(COMMAND "${GIT_EXECUTABLE}" apply --reverse --check "${MS2_SURGE_PATCH}"
                 WORKING_DIRECTORY "${MS2_SURGE_DIR}" RESULT_VARIABLE MS2_PATCH_PRESENT OUTPUT_QUIET ERROR_QUIET)
@@ -34,7 +34,7 @@ if(NOT MS2_PATCH_PRESENT EQUAL 0)
   if(NOT MS2_PATCH_RESULT EQUAL 0)
     message(FATAL_ERROR "Impossible d'appliquer ${MS2_SURGE_PATCH}")
   endif()
-  message(STATUS "Correctif MS2 appliqué à Surge")
+  message(STATUS "Correctif de compilation appliqué à Surge")
 endif()
 
 set(SURGE_BUILD_XT OFF CACHE BOOL "" FORCE)
@@ -46,19 +46,12 @@ set(SURGE_COPY_TO_PRODUCTS OFF CACHE BOOL "" FORCE)
 set(SURGE_SKIP_WERROR ON CACHE BOOL "" FORCE)
 add_subdirectory("${MS2_SURGE_DIR}" surge EXCLUDE_FROM_ALL)
 
-# L'oscillateur MS2 et ses tables sont compilés DANS le moteur de Surge
-target_sources(surge-common PRIVATE
-  ms2core/MS2Oscillator.cpp
-  ms2core/MS2Tables.cpp
-  ms2core/TableLab.cpp
-  ms2core/WavetableData.cpp)
-target_include_directories(surge-common PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/ms2core")
 if(MSVC)
   target_compile_options(surge-common PRIVATE /utf-8)
 endif()
 
 # ----------------------------------------------------------------------------
-# Le plugin MODULE-SXT : page cockpit + moteur Surge + séquenceur MS2
+# Le plugin MODULE-SXT : page cockpit + moteur Surge + séquenceur
 # ----------------------------------------------------------------------------
 juce_add_plugin(MS2
   PRODUCT_NAME "MODULE-SXT"
@@ -79,7 +72,7 @@ target_sources(MS2 PRIVATE
   Source/MS2Look.cpp
   Source/MS2Presets.cpp
   Source/MS2Sequencer.cpp
-  Source/MS2Legacy.cpp)
+  Source/MS2Resource.cpp)
 
 
 target_compile_definitions(MS2 PRIVATE
@@ -105,7 +98,7 @@ target_sources(MS2Tool PRIVATE
   Source/MS2Look.cpp
   Source/MS2Presets.cpp
   Source/MS2Sequencer.cpp
-  Source/MS2Legacy.cpp)
+  Source/MS2Resource.cpp)
 target_compile_definitions(MS2Tool PRIVATE
   MS2_VERSION_TEXT="outil"
   JucePlugin_Name="MODULE-SXT"
@@ -123,6 +116,31 @@ target_link_libraries(MS2Tool PRIVATE
   juce::juce_audio_processors)
 if(MS2_DEBUG_TOOL)
   target_compile_options(MS2Tool PRIVATE -g -O0)
+endif()
+
+# ----------------------------------------------------------------------------
+# Presets Surge rangés DANS le programme (application autonome, VST3, outil) :
+# une archive zip mise dans les ressources Windows du fichier.
+# ----------------------------------------------------------------------------
+if(WIN32)
+  find_package(Python3 REQUIRED COMPONENTS Interpreter)
+  set(MS2_PRESET_LIST "${CMAKE_CURRENT_SOURCE_DIR}/surge-presets/liste.tsv")
+  set(MS2_PRESET_ZIP "${CMAKE_CURRENT_BINARY_DIR}/surge-presets.zip")
+  set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${MS2_PRESET_LIST}")
+  if(NOT EXISTS "${MS2_PRESET_ZIP}" OR "${MS2_PRESET_LIST}" IS_NEWER_THAN "${MS2_PRESET_ZIP}")
+    execute_process(
+      COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/surge-presets/zipper.py"
+              "${MS2_SURGE_DIR}/resources/data" "${MS2_PRESET_LIST}" "${MS2_PRESET_ZIP}"
+      RESULT_VARIABLE zr)
+    if(NOT zr EQUAL 0)
+      message(FATAL_ERROR "Impossible de ranger les presets Surge")
+    endif()
+  endif()
+  set(MS2_PRESET_RC "${CMAKE_CURRENT_BINARY_DIR}/surge-presets.rc")
+  file(WRITE "${MS2_PRESET_RC}" "MS2_SURGE_PRESETS RCDATA \"${MS2_PRESET_ZIP}\"\n")
+  foreach(t MS2_Standalone MS2_VST3 MS2Tool)
+    target_sources(${t} PRIVATE "${MS2_PRESET_RC}")
+  endforeach()
 endif()
 
 if(MSVC)

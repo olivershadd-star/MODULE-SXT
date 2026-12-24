@@ -5,8 +5,6 @@
 #include "MS2Processor.h"
 #include "MS2Editor.h"
 #include "MS2Presets.h"
-#include "MS2Legacy.h"
-#include "MS2Oscillator.h"
 #include "sst/plugininfra/cpufeatures.h"
 
 namespace
@@ -234,15 +232,6 @@ void MS2Processor::setOscType (int sc, int o, int type)
     setParam01 (&t, t.value_to_normalized ((float) type));
 }
 
-void MS2Processor::setMS2Tables (int sc, int o, int t2, int t3)
-{
-    auto& ec = patch().scene[sc].osc[o].extraConfig;
-    ec.data[0] = (float) juce::jlimit (0, WavetableBank::numTables - 1, t2);
-    ec.data[1] = (float) juce::jlimit (0, WavetableBank::numTables - 1, t3);
-    ec.nData = 2;
-    patch().isDirty = true;
-}
-
 void MS2Processor::setFxType (int slot, int type)
 {
     auto& t = patch().fx[slot].type;
@@ -311,42 +300,84 @@ void MS2Processor::loadFactoryPreset (int i)
 //==============================================================================
 // Bibliothèque de presets Surge XT
 //==============================================================================
-juce::File MS2Processor::libraryFolder()
+// Les presets Surge sont rangés DANS le programme (application autonome et VST3) : une archive zip
+// mise dans les ressources Windows du fichier .exe / .vst3 au moment de la compilation.
+// Secours : une archive « surge-presets.zip » ou un dossier « Presets Surge » à côté du programme.
+bool ms2EmbeddedPresets (const void*& data, size_t& size);   // MS2Resource.cpp
+
+namespace
 {
-    const juce::String sub = "Presets Surge";
-    const auto exe = juce::File::getSpecialLocation (juce::File::currentExecutableFile);
-    juce::Array<juce::File> where;
-    // plugin VST3 : MODULE-SXT.vst3/Contents/x86_64-win/MODULE-SXT.vst3 -> MODULE-SXT.vst3/Contents/Resources/Presets Surge
-    where.add (exe.getParentDirectory().getParentDirectory().getChildFile ("Resources").getChildFile (sub));
-    // application autonome : à côté de l'exe, ou dans le MODULE-SXT.vst3 posé à côté (zip), ou dans le VST3 installé
-    where.add (exe.getParentDirectory().getChildFile (sub));
-    where.add (exe.getParentDirectory().getChildFile ("MODULE-SXT.vst3").getChildFile ("Contents").getChildFile ("Resources").getChildFile (sub));
-    where.add (juce::File::getSpecialLocation (juce::File::globalApplicationsDirectory).getChildFile ("Common Files").getChildFile ("VST3")
-                   .getChildFile ("MODULE-SXT.vst3").getChildFile ("Contents").getChildFile ("Resources").getChildFile (sub));
-    where.add (getPresetDirectory().getParentDirectory().getChildFile (sub));
-    for (auto& w : where)
-        if (w.getChildFile ("liste.tsv").existsAsFile())
-            return w;
-    return {};
+struct LibrarySource
+{
+    std::unique_ptr<juce::ZipFile> zip;
+    juce::File folder;
+    juce::String where;
+
+    LibrarySource()
+    {
+        const void* data = nullptr; size_t size = 0;
+        if (ms2EmbeddedPresets (data, size))
+        {
+            zip = std::make_unique<juce::ZipFile> (new juce::MemoryInputStream (data, size, false), true);
+            where = "dans le programme";
+            if (zip->getEntry ("liste.tsv") != nullptr) return;
+            zip.reset();
+        }
+        const auto exeDir = juce::File::getSpecialLocation (juce::File::currentExecutableFile).getParentDirectory();
+        for (auto z : { exeDir.getChildFile ("surge-presets.zip"), exeDir.getParentDirectory().getChildFile ("Resources").getChildFile ("surge-presets.zip") })
+            if (z.existsAsFile())
+            {
+                zip = std::make_unique<juce::ZipFile> (z);
+                where = z.getFullPathName();
+                if (zip->getEntry ("liste.tsv") != nullptr) return;
+                zip.reset();
+            }
+        for (auto d : { exeDir.getChildFile ("Presets Surge"), exeDir.getParentDirectory().getChildFile ("Resources").getChildFile ("Presets Surge") })
+            if (d.getChildFile ("liste.tsv").existsAsFile()) { folder = d; where = d.getFullPathName(); return; }
+        where = "introuvable";
+    }
+
+    bool read (const juce::String& path, juce::MemoryBlock& out) const
+    {
+        if (zip != nullptr)
+        {
+            auto* e = zip->getEntry (path);
+            if (e == nullptr) return false;
+            std::unique_ptr<juce::InputStream> in (zip->createStreamForEntry (*e));
+            if (in == nullptr) return false;
+            out.reset();
+            in->readIntoMemoryBlock (out);
+            return out.getSize() > 0;
+        }
+        if (folder != juce::File())
+            return folder.getChildFile (path).loadFileAsData (out);
+        return false;
+    }
+};
+
+const LibrarySource& librarySourceObject()
+{
+    static const LibrarySource src;
+    return src;
 }
+} // namespace
+
+juce::String MS2Processor::librarySource() { return librarySourceObject().where; }
 
 const std::vector<MS2Processor::LibraryEntry>& MS2Processor::library()
 {
     static const std::vector<LibraryEntry> lib = []
     {
         std::vector<LibraryEntry> v;
-        const auto dir = libraryFolder();
-        if (dir == juce::File()) return v;
-        juce::StringArray lines;
-        dir.getChildFile ("liste.tsv").readLines (lines);
+        juce::MemoryBlock mb;
+        if (! librarySourceObject().read ("liste.tsv", mb)) return v;
+        auto lines = juce::StringArray::fromLines (mb.toString());
         for (auto& l : lines)
         {
             if (l.startsWith ("#") || l.trim().isEmpty()) continue;
             auto f = juce::StringArray::fromTokens (l, "\t", "");
             if (f.size() < 4) continue;
-            auto file = dir.getChildFile (f[3]);
-            if (file.existsAsFile())
-                v.push_back ({ f[0], f[1], f[2], file });
+            v.push_back ({ f[0], f[1], f[2], f[3] });
         }
         return v;
     }();
@@ -359,7 +390,7 @@ void MS2Processor::loadLibraryPreset (int i)
     if (! juce::isPositiveAndBelow (i, (int) lib.size()))
         return;
     juce::MemoryBlock mb;
-    if (! lib[(size_t) i].file.loadFileAsData (mb) || mb.getSize() < 60)
+    if (! librarySourceObject().read (lib[(size_t) i].path, mb) || mb.getSize() < 60)
         return;
     // en-tête « fxp » de Surge (60 octets) : CcnK ... FPCh ... cjs3, puis la taille du son
     auto* d = static_cast<const unsigned char*> (mb.getData());
@@ -420,40 +451,6 @@ bool MS2Processor::applyState (const void* data, int size, bool keepName)
         return true;
     }
 
-    // ancien MS2 (0.x) : conversion vers le nouveau moteur
-    MS2Legacy::Data old;
-    if (MS2Legacy::parse (*xml, old))
-    {
-        auto build = [&] (SurgeSynthesizer& s)
-        {
-            s.loadRaw (initRaw.getData(), (int) initRaw.getSize(), false);
-            MS2Builder b (s);
-            MS2Presets::fromLegacy (b, old.values, old.curves);
-            return saveRaw (s);
-        };
-        juce::MemoryBlock raw;
-        if (! surge->audio_processing_active)
-            raw = build (*surge);
-        else
-        {
-            static SilentLayer silent;
-            auto work = std::make_unique<SurgeSynthesizer> (&silent, SurgeStorage::skipPatchLoadDataPathSentinel);
-            raw = build (*work);
-        }
-        loadRawAsync (raw);
-        if (old.seq.isValid())
-        {
-            seq.data.fromValueTree (old.seq);
-            seq.on = old.values.count ("seqOn") ? old.values["seqOn"] > 0.5f : false;
-            if (old.values.count ("seqBars")) seq.bars = juce::jlimit (1, 4, (int) old.values["seqBars"] + 1);
-            if (old.values.count ("seqRate")) seq.rate = juce::jlimit (0, 2, (int) old.values["seqRate"]);
-            if (old.values.count ("seqGate")) seq.gate = old.values["seqGate"];
-            if (old.values.count ("seqTempo")) seq.tempo = old.values["seqTempo"];
-        }
-        if (! keepName)
-            setPresetName (old.name, -1);
-        return true;
-    }
     return false;
 }
 
@@ -466,18 +463,10 @@ juce::File MS2Processor::getPresetDirectory()
     return juce::File::getSpecialLocation (juce::File::userDocumentsDirectory).getChildFile ("ANKS Labs").getChildFile ("MODULE-SXT").getChildFile ("Presets");
 }
 
-static juce::File legacyPresetDirectory()
-{
-    // dossier des presets de MS1 / MS2 0.x : toujours lisibles (convertis au chargement)
-    return juce::File::getSpecialLocation (juce::File::userApplicationDataDirectory).getChildFile ("MS1").getChildFile ("Presets");
-}
-
 juce::StringArray MS2Processor::getPresetNames() const
 {
     juce::StringArray names;
     for (const auto& f : getPresetDirectory().findChildFiles (juce::File::findFiles, false, "*.ms2preset"))
-        names.addIfNotAlreadyThere (f.getFileNameWithoutExtension());
-    for (const auto& f : legacyPresetDirectory().findChildFiles (juce::File::findFiles, false, "*.mspreset"))
         names.addIfNotAlreadyThere (f.getFileNameWithoutExtension());
     names.sortNatural();
     return names;
@@ -499,22 +488,7 @@ bool MS2Processor::loadPreset (const juce::String& name)
 {
     auto f = getPresetDirectory().getChildFile (name + ".ms2preset");
     if (! f.existsAsFile())
-    {
-        // ancien preset MS2 0.x : fichier XML en clair
-        auto old = legacyPresetDirectory().getChildFile (name + ".mspreset");
-        if (! old.existsAsFile())
-            return false;
-        if (auto xml = juce::XmlDocument::parse (old))
-        {
-            juce::MemoryBlock mb;
-            copyXmlToBinary (*xml, mb);
-            if (! applyState (mb.getData(), (int) mb.getSize(), true))
-                return false;
-            setPresetName (name, -1);
-            return true;
-        }
         return false;
-    }
     juce::MemoryBlock mb;
     if (! f.loadFileAsData (mb) || ! applyState (mb.getData(), (int) mb.getSize(), true))
         return false;
@@ -540,9 +514,6 @@ void MS2Processor::mutate (float amount)
     {
         for (int k = 0; k < n_osc_params; ++k)
             nudge (sc.osc[o].p[k], 0.6f);
-        if (sc.osc[o].type.val.i == ot_ms2 && rnd.nextFloat() < amount * 0.5f)
-            setParam01 (&sc.osc[o].p[MS2Oscillator::ms2_table],
-                        sc.osc[o].p[MS2Oscillator::ms2_table].value_to_normalized ((float) rnd.nextInt (WavetableBank::numTables)));
     }
     for (auto& f : sc.filterunit)
     {
