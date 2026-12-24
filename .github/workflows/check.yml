@@ -1,0 +1,22 @@
+name: Preset check
+# Rend chaque preset d'usine hors ligne ; signale niveau, silence, saturation, valeurs invalides.
+on:
+  workflow_dispatch:
+jobs:
+  check:
+    runs-on: windows-2022
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+      - name: Compiler l'outil
+        run: |
+          cmake -B build -G "Visual Studio 17 2022" -A x64
+          cmake --build build --config Release --parallel --target MS2Tool
+      - name: Verifier les presets
+        run: build/MS2Tool_artefacts/Release/MS2Tool.exe check
+      - name: Verifier les presets Surge
+        shell: bash
+        run: |
+          python surge-presets/copier.py libs/surge/resources/data surge-presets/liste.tsv "build/MS2Tool_artefacts/Release/Presets Surge"
+          build/MS2Tool_artefacts/Release/MS2Tool.exe surge
