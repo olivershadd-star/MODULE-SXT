@@ -10,7 +10,7 @@ if(NOT CMAKE_BUILD_TYPE)
   set(CMAKE_BUILD_TYPE "Release" CACHE STRING "" FORCE)
 endif()
 
-project(MS2 VERSION 1.0.0 LANGUAGES C CXX ASM)
+project(MS2 VERSION 1.0.1 LANGUAGES C CXX ASM)
 
 set(MS2_BUILD 0 CACHE STRING "Numéro de build")
 
@@ -58,14 +58,14 @@ if(MSVC)
 endif()
 
 # ----------------------------------------------------------------------------
-# Le plugin MS2 : page cockpit + moteur Surge + séquenceur MS2
+# Le plugin MODULE-SXT : page cockpit + moteur Surge + séquenceur MS2
 # ----------------------------------------------------------------------------
 juce_add_plugin(MS2
-  PRODUCT_NAME "MS2"
+  PRODUCT_NAME "MODULE-SXT"
   COMPANY_NAME "ANKS Labs"
-  BUNDLE_ID "com.ankslabs.ms2"
+  BUNDLE_ID "com.ankslabs.modulesxt"
   PLUGIN_MANUFACTURER_CODE Anks
-  PLUGIN_CODE Ms02
+  PLUGIN_CODE Msxt
   IS_SYNTH TRUE
   NEEDS_MIDI_INPUT TRUE
   NEEDS_MIDI_OUTPUT FALSE
@@ -108,7 +108,7 @@ target_sources(MS2Tool PRIVATE
   Source/MS2Legacy.cpp)
 target_compile_definitions(MS2Tool PRIVATE
   MS2_VERSION_TEXT="outil"
-  JucePlugin_Name="MS2"
+  JucePlugin_Name="MODULE-SXT"
   JucePlugin_IsSynth=1
   JucePlugin_WantsMidiInput=1
   JucePlugin_ProducesMidiOutput=0

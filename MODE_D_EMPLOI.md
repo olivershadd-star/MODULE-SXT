@@ -1,13 +1,13 @@
-# MS2 — Mode d'emploi
+# MODULE-SXT — Mode d'emploi
 
-*MS2 par ANKS Labs, version 1.0.x. Synthé hybride : le moteur de Surge XT, l'oscillateur, le séquenceur, les sons et la page cockpit de MS2.*
+*MODULE-SXT par ANKS Labs, version 1.0.x (la suite de MS2). Synthé hybride : le moteur de Surge XT, l'oscillateur, le séquenceur, les sons et la page cockpit de MS2.*
 
 ---
 
 ## 1. En deux minutes
 
-1. Ouvre MS2 dans Ableton (Plug-ins > VST3 > ANKS Labs > MS2) et joue quelques notes.
-2. Clique sur le **nom du preset** en haut : les sons sont rangés par catégorie. **HYBRIDE** montre ce que MS2 fait de nouveau avec le moteur Surge.
+1. Ouvre MODULE-SXT dans Ableton (Plug-ins > VST3 > ANKS Labs > MODULE-SXT) et joue quelques notes.
+2. Clique sur le **nom du preset** en haut : les sons sont rangés par catégorie. **HYBRIDE** montre ce que l'oscillateur MS2 fait de nouveau avec le moteur Surge.
 3. Les flèches `<` `>` passent d'un preset à l'autre ; **VARIER** fait bouger le son (Maj + clic = plus fort).
 4. Tourne les potards : on glisse vers le haut ou le bas, **Maj** pour aller finement, **double-clic** pour revenir à la valeur par défaut.
 5. Pour faire bouger un potard tout seul : **glisse une pastille** de la zone MODULATION (LFO 1, ENV FILTRE, MACRO 1…) **sur le potard**.
@@ -123,14 +123,14 @@ Bouton **SEQUENCEUR** en haut. La grille fait jusqu'à 4 mesures de 16 pas.
 
 ## 10. Presets, VARIER, compatibilité
 
-- **SURGE** (dans le menu des presets) : 2 383 sons de Surge XT, rangés par **famille** (BASSES, SÉQUENCES / ARPÈGES, RYTHMES, PERCUSSIONS, LEADS, NAPPES, ATMOSPHÈRES / AMBIENT, FX / TEXTURES, PLUCKS, ACCORDS, EXPÉRIMENTAL, CLAVIERS, POLYSYNTHS) puis par **auteur**. Les flèches `<` `>` continuent dans ces sons après ceux de MS2. Certains utilisent les deux scènes de Surge (deux sons superposés) : ils jouent normalement, mais le cockpit ne montre que le premier. Ils sont dans le dossier `MS2.vst3\Contents\Resources\Presets Surge` : l'application autonome les trouve si elle est posée à côté du dossier MS2.vst3, ou si le VST3 est installé.
-- **MES PRESETS** (dans le menu des presets) : enregistrer le son actuel, rouvrir tes sons, ouvrir le dossier (Documents\ANKS Labs\MS2\Presets).
+- **SURGE** (dans le menu des presets) : 2 383 sons de Surge XT, rangés par **famille** (BASSES, SÉQUENCES / ARPÈGES, RYTHMES, PERCUSSIONS, LEADS, NAPPES, ATMOSPHÈRES / AMBIENT, FX / TEXTURES, PLUCKS, ACCORDS, EXPÉRIMENTAL, CLAVIERS, POLYSYNTHS) puis par **auteur**. Les flèches `<` `>` continuent dans ces sons après les sons d'usine. Certains utilisent les deux scènes de Surge (deux sons superposés) : ils jouent normalement, mais le cockpit ne montre que le premier. Ils sont dans le dossier `MODULE-SXT.vst3\Contents\Resources\Presets Surge` : l'application autonome les trouve si elle est posée à côté du dossier MODULE-SXT.vst3, ou si le VST3 est installé.
+- **MES PRESETS** (dans le menu des presets) : enregistrer le son actuel, rouvrir tes sons, ouvrir le dossier (Documents\ANKS Labs\MODULE-SXT\Presets).
 - Les presets que tu avais enregistrés avec MS2 0.x (fichiers `.mspreset`) apparaissent aussi dans MES PRESETS : ils sont **convertis** au chargement.
-- Les **projets Ableton** faits avec MS2 0.x se rouvrent : le son est converti vers le nouveau moteur. Il ne sera pas identique au son d'origine (filtres et mixage différents) ; il est dans le même esprit.
+- Les **projets Ableton** faits avec MS2 restent liés à MS2 : MODULE-SXT est un autre plugin pour Ableton. Garde MS2 installé pour les rouvrir.
 - Les 56 sons d'usine de MS2 0.6 sont présents, convertis, et 8 sons **HYBRIDE** s'y ajoutent.
 
 ---
 
 ## 11. Licence et crédits
 
-MS2 est un logiciel libre sous licence **GPL-3.0**. Son moteur est celui de **Surge XT**, créé par Claes Johanson (Vember Audio) et développé par la Surge Synth Team (https://github.com/surge-synthesizer/surge), avec les bibliothèques sst-filters, sst-waveshapers, sst-effects, Mutable Instruments (Plaits, Clouds), Airwindows et d'autres listées dans le dépôt de Surge. Les tables AKWF (Adventure Kid Waveforms) sont sous licence CC0.
+MODULE-SXT est un logiciel libre sous licence **GPL-3.0**. Son moteur est celui de **Surge XT**, créé par Claes Johanson (Vember Audio) et développé par la Surge Synth Team (https://github.com/surge-synthesizer/surge), avec les bibliothèques sst-filters, sst-waveshapers, sst-effects, Mutable Instruments (Plaits, Clouds), Airwindows et d'autres listées dans le dépôt de Surge. Les tables AKWF (Adventure Kid Waveforms) sont sous licence CC0.

@@ -818,12 +818,12 @@ struct MS2Editor::Content : public juce::Component, public juce::DragAndDropCont
     {
         g.fillAll (Pal::bg);
         g.setColour (Pal::text);
-        g.setFont (Pal::mono (22.0f, true));
-        g.drawText ("MS2", 14, 8, 70, 30, juce::Justification::centredLeft);
+        g.setFont (Pal::mono (18.0f, true));
+        g.drawText ("MODULE-SXT", 14, 8, 118, 30, juce::Justification::centredLeft);
         g.setFont (Pal::mono (9.5f));
         g.setColour (Pal::dim);
-        g.drawText ("ANKS Labs  -  moteur Surge XT", 74, 10, 220, 14, juce::Justification::centredLeft);
-        g.drawText (MS2_VERSION_TEXT, 74, 24, 220, 14, juce::Justification::centredLeft);
+        g.drawText ("ANKS Labs - moteur Surge XT", 134, 10, 164, 14, juce::Justification::centredLeft);
+        g.drawText (MS2_VERSION_TEXT, 134, 24, 164, 14, juce::Justification::centredLeft);
         for (auto& p : panels)
         {
             if (page == 1 && (p.r.getY() >= 530)) continue;

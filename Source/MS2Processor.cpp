@@ -80,7 +80,7 @@ MS2Processor::MS2Processor()
     initRaw = saveRaw (*surge);
 
     // réglages pour l'hôte : 8 macros puis tous les réglages du moteur
-    auto root = std::make_unique<juce::AudioProcessorParameterGroup> ("ms2", "MS2", "|");
+    auto root = std::make_unique<juce::AudioProcessorParameterGroup> ("ms2", "MODULE-SXT", "|");
     auto mg = std::make_unique<juce::AudioProcessorParameterGroup> ("macros", "Macros", "|");
     for (int m = 0; m < n_customcontrollers; ++m)
     {
@@ -316,13 +316,13 @@ juce::File MS2Processor::libraryFolder()
     const juce::String sub = "Presets Surge";
     const auto exe = juce::File::getSpecialLocation (juce::File::currentExecutableFile);
     juce::Array<juce::File> where;
-    // plugin VST3 : MS2.vst3/Contents/x86_64-win/MS2.vst3 -> MS2.vst3/Contents/Resources/Presets Surge
+    // plugin VST3 : MODULE-SXT.vst3/Contents/x86_64-win/MODULE-SXT.vst3 -> MODULE-SXT.vst3/Contents/Resources/Presets Surge
     where.add (exe.getParentDirectory().getParentDirectory().getChildFile ("Resources").getChildFile (sub));
-    // application autonome : à côté de l'exe, ou dans le MS2.vst3 posé à côté (zip), ou dans le VST3 installé
+    // application autonome : à côté de l'exe, ou dans le MODULE-SXT.vst3 posé à côté (zip), ou dans le VST3 installé
     where.add (exe.getParentDirectory().getChildFile (sub));
-    where.add (exe.getParentDirectory().getChildFile ("MS2.vst3").getChildFile ("Contents").getChildFile ("Resources").getChildFile (sub));
+    where.add (exe.getParentDirectory().getChildFile ("MODULE-SXT.vst3").getChildFile ("Contents").getChildFile ("Resources").getChildFile (sub));
     where.add (juce::File::getSpecialLocation (juce::File::globalApplicationsDirectory).getChildFile ("Common Files").getChildFile ("VST3")
-                   .getChildFile ("MS2.vst3").getChildFile ("Contents").getChildFile ("Resources").getChildFile (sub));
+                   .getChildFile ("MODULE-SXT.vst3").getChildFile ("Contents").getChildFile ("Resources").getChildFile (sub));
     where.add (getPresetDirectory().getParentDirectory().getChildFile (sub));
     for (auto& w : where)
         if (w.getChildFile ("liste.tsv").existsAsFile())
@@ -463,7 +463,7 @@ void MS2Processor::setStateInformation (const void* data, int size) { applyState
 
 juce::File MS2Processor::getPresetDirectory()
 {
-    return juce::File::getSpecialLocation (juce::File::userDocumentsDirectory).getChildFile ("ANKS Labs").getChildFile ("MS2").getChildFile ("Presets");
+    return juce::File::getSpecialLocation (juce::File::userDocumentsDirectory).getChildFile ("ANKS Labs").getChildFile ("MODULE-SXT").getChildFile ("Presets");
 }
 
 static juce::File legacyPresetDirectory()
