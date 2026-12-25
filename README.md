@@ -1,19 +1,22 @@
 # MODULE-SXT
 
-**Synthétiseur gratuit et libre : le moteur de Surge XT, avec une page cockpit, un séquenceur et 250 presets Surge choisis pour la techno, l'indus, l'électro, l'ambient et l'IDM.** Plugin **VST3** pour Ableton Live et **application autonome**, pour Windows 64 bits. Par **ANKS Labs**.
+**Synthétiseur gratuit et libre : le moteur de Surge XT, avec l'interface des machines ANKS Labs, un séquenceur et 250 presets Surge choisis pour la techno, l'indus, l'électro, l'ambient et l'IDM.** Plugin **VST3** pour Ableton Live et **application autonome**, pour Windows 64 bits. Par **ANKS Labs**.
 
 [![Télécharger la dernière version](https://img.shields.io/badge/T%C3%A9l%C3%A9charger-derni%C3%A8re%20version-2ea44f?style=for-the-badge)](../../releases/latest)
 
 [Mode d'emploi](MODE_D_EMPLOI.md) · [Installer](#installer-en-3-étapes) · [Ce qu'il y a dedans](#ce-quil-y-a-dedans) · [Historique](#historique-des-versions) · [Licence](#licence-et-crédits)
 
-![MODULE-SXT : la page cockpit](docs/cockpit.png)
+![MODULE-SXT : la page OSC](docs/cockpit.png)
+
+![MODULE-SXT : la BANQUE](docs/banque.png)
 
 ## Ce que c'est
 
 MODULE-SXT est pensé pour l'électro, la techno et l'industriel : basses, textures, nappes, sons robotiques ou malsains. Il tourne sur le moteur de **Surge XT** :
 
 - **Trois oscillateurs** de Surge (Classic, Modern, Wavetable, Window, Sine, FM2, FM3, S&H, Alias, Twist), **deux filtres** parmi plus de 30 modèles, **plus de 40 saturations**, **12 LFO** (dont MSEG), **4 emplacements d'effets** parmi une trentaine (Nimbus, Combulator, Treemonster, Bonsai, réverbes, delays…).
-- **Une seule page « cockpit »** : on module en **glissant une source sur un potard**.
+- **L'interface des machines ANKS Labs** : familles à gauche, deux écrans au centre, macros et sortie à droite, séquenceur en bas. La fenêtre tient dans l'écran et se redimensionne.
+- **Une BANQUE pour voyager dans les sons** : familles, recherche, flèches haut / bas pour écouter le suivant. Le séquenceur continue de jouer quand on change de son.
 - **Un séquenceur** (jusqu'à 64 pas, 8 motifs, voie MOD) et le clavier à l'écran.
 - **250 presets de Surge XT** choisis pour la techno, l'indus, l'électro, l'EBM, l'ambient et l'IDM, rangés en 8 familles, **dans le programme** : l'application autonome les a, rien à copier. Ils sonnent comme dans Surge, puisque c'est le même moteur.
 - **Gratuit**, sans banque de sons. Dans Ableton, il apparaît sous *Plug-ins > VST3 > ANKS Labs*.
@@ -42,9 +45,10 @@ Clique sur le bouton vert **Télécharger** en haut de cette page. Dans « Asset
 | **MIXEUR / FM** | Niveaux, bruit coloré, deux ring mods, FM entre oscillateurs. |
 | **FILTRES / SATURATION** | 2 filtres (Ladder, OB-Xd, K35, Diode, Comb, Warp, Tri-pole…), 8 branchements, waveshaper, réinjection. |
 | **ENVELOPPES / JEU** | Volume et filtre ; poly / mono, glide, bend, dérive, vélocité, largeur. |
-| **MODULATION** | 6 LFO par note + 6 LFO de scène (formes, MSEG, enveloppe…), 28 sources à glisser sur les potards, 8 macros. |
+| **LFO / SOURCES** | 6 LFO par note + 6 LFO de scène (formes, MSEG, enveloppe…), 28 sources à brancher sur les potards (clic droit), 6 macros. |
 | **EFFETS** | 2 inserts + 2 globaux, une trentaine de types. |
-| **SEQUENCEUR** | 16 à 64 pas, 8 motifs, REC, voie MOD. |
+| **SEQUENCEUR** | 16 à 64 pas, 8 motifs, REC, voie MOD ; toujours visible, il continue quand on change de son. |
+| **BANQUE** | Les 250 sons par famille, recherche, flèches haut / bas pour écouter le suivant. |
 
 Tous les réglages du moteur sont automatisables dans Ableton.
 
@@ -52,6 +56,7 @@ Tous les réglages du moteur sont automatisables dans Ableton.
 
 | Version | Contenu |
 |---|---|
+| **1.1.1** | **Corrections** : plus de plantage quand on change de son pendant que le séquenceur joue, et le séquenceur ne s'arrête plus. **Nouvelle interface** sur le modèle des machines ANKS Labs (familles, deux écrans, macros, sortie, séquenceur toujours visible), qui tient dans l'écran. **BANQUE** : familles, recherche, flèches pour écouter. |
 | **1.1.0** | **Moteur Surge seul** : l'oscillateur MS2 et tous les anciens sons MS sont retirés. **250 presets Surge** choisis (8 familles), rangés **dans le programme** : l'application autonome les a. |
 | **1.0.1** | Le synthé prend le nom du dépôt : **MODULE-SXT** (nom dans Ableton, fichiers, en-tête). |
 | 1.0.0 | **Première version dans ce dépôt** (encore nommée MS2) : le moteur est celui de Surge XT 1.3.4, avec l'oscillateur MS2 intégré au moteur ; page cockpit (types d'oscillateur, 2 filtres, waveshaper, 12 LFO, 4 effets, sources à glisser) ; séquenceur MS2 ; 56 sons de MS2 0.6 convertis + 8 sons HYBRIDE ; **2 383 presets de Surge XT** (menu SURGE > famille > auteur) ; anciens projets et presets MS2 convertis au chargement. Licence GPL-3.0. |

@@ -143,9 +143,19 @@ void MS2Processor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuf
     hostBpm = surge->time_data.tempo;
     surge->resetStateFromTimeData();
 
-    // clavier à l'écran + séquenceur MS2 (la voie MOD pilote la macro 8)
+    // clavier à l'écran + séquenceur (la voie MOD pilote la macro 8)
     const int n = buffer.getNumSamples();
     keyboardState.processNextMidiBuffer (midi, 0, n, true);
+
+    // pendant un changement de son, le moteur attend : silence, les notes sont gardées pour le bloc suivant
+    const juce::ScopedTryLock engineGuard (engineLock);
+    if (! engineGuard.isLocked())
+    {
+        for (const auto m : midi) pendingMidi.addEvent (m.getMessage(), 0);
+        midi.clear();
+        buffer.clear();
+        return;
+    }
     seq.generate (midi, n, getSampleRate(), getPlayHead());
     if (seq.on.load())
         surge->setMacroParameter01 (7, seq.mod.load());
@@ -170,6 +180,9 @@ void MS2Processor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuf
             surge->allNotesOff();
     };
 
+    for (const auto m : pendingMidi) applyMidi (m.getMessage());
+    pendingMidi.clear();
+
     float* outL = buffer.getWritePointer (0);
     float* outR = buffer.getNumChannels() > 1 ? buffer.getWritePointer (1) : nullptr;
     for (int i = 0; i < n; ++i)
@@ -192,6 +205,21 @@ void MS2Processor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuf
     for (; it != midi.cend(); ++it)
         applyMidi ((*it).getMessage());
 
+    // oscilloscope et niveau de sortie pour l'interface
+    {
+        int w = scopePos.load();
+        float pk = 0.0f;
+        for (int i = 0; i < n; ++i)
+        {
+            const float v = outR != nullptr ? 0.5f * (outL[i] + outR[i]) : outL[i];
+            scope[(size_t) w] = v;
+            w = (w + 1) & (scopeSize - 1);
+            pk = juce::jmax (pk, std::abs (outL[i]), outR != nullptr ? std::abs (outR[i]) : 0.0f);
+        }
+        scopePos = w;
+        if (pk > outPeak.load()) outPeak = pk;
+    }
+
     midi.clear();
 }
 
@@ -201,6 +229,22 @@ void MS2Processor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuf
 void MS2Processor::setParam01 (Parameter* p, float v01)
 {
     if (p == nullptr) return;
+    if (p->ctrltype == ct_osctype || p->ctrltype == ct_fxtype)
+    {
+        // changer de type d'oscillateur ou d'effet réorganise le moteur : on le fait pendant qu'il attend
+        const juce::ScopedLock sl (engineLock);
+        setParam01Raw (p, v01);
+        if (p->ctrltype == ct_osctype) surge->loadOscalgos();
+        else surge->loadFx (false, false);
+        surge->refresh_editor = false;
+        ++uiRevision;
+        return;
+    }
+    setParam01Raw (p, v01);
+}
+
+void MS2Processor::setParam01Raw (Parameter* p, float v01)
+{
     auto id = surge->idForParameter (p);
     auto found = paramsById.find (id.getSynthSideId());
     if (found != paramsById.end())
@@ -279,9 +323,15 @@ juce::MemoryBlock MS2Processor::buildFactoryPreset (int index)
 
 void MS2Processor::loadRawAsync (const juce::MemoryBlock& raw)
 {
-    surge->enqueuePatchForLoad (raw.getData(), (int) raw.getSize());
-    surge->processAudioThreadOpsWhenAudioEngineUnavailable();
-    ++uiRevision;
+    // Le son est chargé ici même, pendant que le moteur audio attend (verrou) : l'interface ne lit
+    // jamais un son à moitié chargé, et le séquenceur continue de jouer avec le nouveau son.
+    {
+        const juce::ScopedLock sl (engineLock);
+        surge->enqueuePatchForLoad (raw.getData(), (int) raw.getSize());
+        surge->processAudioThreadOpsWhenAudioEngineUnavailable (true);
+        surge->refresh_editor = false;
+        ++uiRevision;
+    }
     updateHostDisplay();
 }
 
@@ -293,7 +343,6 @@ void MS2Processor::loadFactoryPreset (int i)
     if (cached.isEmpty())
         cached = buildFactoryPreset (i);
     loadRawAsync (cached);
-    seq.on = false;
     setPresetName (getFactoryPresetName (i), i);
 }
 
@@ -401,7 +450,6 @@ void MS2Processor::loadLibraryPreset (int i)
     if (size == 0 || 60 + size > mb.getSize())
         return;
     loadRawAsync (juce::MemoryBlock (d + 60, size));
-    seq.on = false;
     setPresetName (lib[(size_t) i].name, getNumFactoryPresets() + i);
 }
 
@@ -445,7 +493,10 @@ bool MS2Processor::applyState (const void* data, int size, bool keepName)
                 loadRawAsync (raw);
         }
         if (auto* sq = xml->getChildByName ("SEQ"))
+        {
+            const juce::ScopedLock sl (engineLock);
             seq.fromValueTree (juce::ValueTree::fromXml (*sq));
+        }
         if (! keepName)
             setPresetName (xml->getStringAttribute ("name", "Projet"), xml->getIntAttribute ("factory", -1));
         return true;
@@ -501,6 +552,7 @@ bool MS2Processor::loadPreset (const juce::String& name)
 //==============================================================================
 void MS2Processor::mutate (float amount)
 {
+    const juce::ScopedLock sl (engineLock);
     juce::Random rnd;
     auto gauss = [&rnd] { return (rnd.nextFloat() + rnd.nextFloat() + rnd.nextFloat() - 1.5f) * 0.8f; };
     auto& sc = scene (0);

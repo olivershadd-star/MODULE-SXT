@@ -1,7 +1,7 @@
 #pragma once
 /*
- * MS2 (ANKS Labs) : le plugin. Le son est produit par le moteur de Surge XT (2 scènes, 3 oscillateurs, filtres,
- * waveshaper, LFO / MSEG, effets), auquel MS2 ajoute son oscillateur, son séquenceur, sa page cockpit et ses presets.
+ * MODULE-SXT (ANKS Labs) : le plugin. Le son est produit par le moteur de Surge XT (2 scènes, 3 oscillateurs, filtres,
+ * waveshaper, LFO / MSEG, effets), avec une page cockpit, un séquenceur et 250 presets Surge choisis.
  * GPL-3.0-or-later. Moteur : Surge XT (https://github.com/surge-synthesizer/surge), GPL-3.0.
  */
 #include <juce_audio_processors/juce_audio_processors.h>
@@ -9,6 +9,7 @@
 #include "SurgeSynthesizer.h"
 #include "MS2Sequencer.h"
 #include <map>
+#include <array>
 
 class MS2Processor;
 
@@ -58,7 +59,7 @@ public:
     void processBlock (juce::AudioBuffer<float>&, juce::MidiBuffer&) override;
     juce::AudioProcessorEditor* createEditor() override;
     bool hasEditor() const override { return true; }
-    const juce::String getName() const override { return "MS2"; }
+    const juce::String getName() const override { return "MODULE-SXT"; }
     bool acceptsMidi() const override { return true; }
     bool producesMidi() const override { return false; }
     double getTailLengthSeconds() const override { return 2.0; }
@@ -115,13 +116,25 @@ public:
     std::atomic<int> uiRevision { 0 };                           // incrémenté quand le son change (l'interface se relit)
 
     double getHostBpm() const noexcept { return hostBpm.load(); }
+    juce::RangedAudioParameter* macroParam (int i) const { return juce::isPositiveAndBelow (i, (int) macros.size()) ? macros[(size_t) i] : nullptr; }
+
+    // Verrou du moteur : pris par l'audio à chaque bloc (sans attendre) et par l'interface pour un changement de son
+    juce::CriticalSection engineLock;
+
+    // Oscilloscope et niveau de sortie (lus par l'interface)
+    static constexpr int scopeSize = 4096;
+    std::array<float, scopeSize> scope {};
+    std::atomic<int> scopePos { 0 };
+    std::atomic<float> outPeak { 0.0f };
 
 private:
     friend struct MS2HostParam;
     friend struct MS2MacroParam;
 
     juce::MemoryBlock buildFactoryPreset (int index);
-    void loadRawAsync (const juce::MemoryBlock& raw);            // chargement d'un état Surge, sûr pendant la lecture
+    void loadRawAsync (const juce::MemoryBlock& raw);
+    void setParam01Raw (Parameter* p, float v01);
+    juce::MidiBuffer pendingMidi;            // chargement d'un état Surge, sûr pendant la lecture
     juce::MemoryBlock makeState();
     bool applyState (const void* data, int size, bool keepName);
     void setPresetName (const juce::String& n, int idx)

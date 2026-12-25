@@ -4,6 +4,7 @@
 //   MS2Tool snap <dossier>   : captures de la page cockpit
 #include "MS2Processor.h"
 #include "MS2Editor.h"
+#include <thread>
 #include <cstdio>
 
 static int check (bool surge)
@@ -70,12 +71,14 @@ static int snap (const juce::String& dir)
     if (! MS2Processor::library().empty()) proc.loadLibraryPreset (0);
     std::unique_ptr<juce::AudioProcessorEditor> ed (proc.createEditor());
     auto* e = dynamic_cast<MS2Editor*> (ed.get());
-    for (int page = 0; page < 2; ++page)
+    e->setScale (1.0f);
+    const std::pair<int, const char*> pages[] = { { 0, "cockpit.png" }, { 2, "filtres.png" }, { 8, "banque.png" } };
+    for (auto& pg : pages)
     {
-        e->showPageForSnapshot (page);
+        e->showPageForSnapshot (pg.first);
         auto img = e->createComponentSnapshot (e->getLocalBounds(), true, 2.0f);
         juce::PNGImageFormat png;
-        auto f = out.getChildFile (page == 0 ? "cockpit.png" : "sequenceur.png");
+        auto f = out.getChildFile (pg.second);
         f.deleteFile();
         juce::FileOutputStream os (f);
         png.writeImageToStream (img, os);
@@ -84,10 +87,51 @@ static int snap (const juce::String& dir)
     return 0;
 }
 
+// Essai de solidité : le son tourne (séquenceur en marche) pendant qu'on change de son et de page très vite
+static int stress()
+{
+    MS2Processor proc;
+    proc.setRateAndBufferSizeDetails (48000.0, 256);
+    proc.prepareToPlay (48000.0, 256);
+    std::unique_ptr<juce::AudioProcessorEditor> ed (proc.createEditor());
+    auto* e = dynamic_cast<MS2Editor*> (ed.get());
+    proc.seq.on = true;
+    std::atomic<bool> run { true };
+    std::atomic<int> blocks { 0 };
+    std::thread audio ([&]
+    {
+        juce::AudioBuffer<float> buf (2, 256);
+        juce::MidiBuffer midi;
+        while (run.load())
+        {
+            midi.clear();
+            proc.processBlock (buf, midi);
+            ++blocks;
+            std::this_thread::sleep_for (std::chrono::microseconds (2000));
+        }
+    });
+    juce::Random rnd (7);
+    const int n = proc.getNumAllPresets();
+    const double t0 = juce::Time::getMillisecondCounterHiRes();
+    for (int i = 0; i < 600; ++i)
+    {
+        proc.loadAnyPreset (rnd.nextInt (n));
+        if (i % 3 == 0) e->showPageForSnapshot (rnd.nextInt (10));
+        for (int t = 0; t < 2; ++t) { e->tickForTest(); std::this_thread::sleep_for (std::chrono::milliseconds (1)); }
+        if (i % 50 == 0) std::printf ("%d sons charges, %d blocs audio, sequenceur %s\n", i, blocks.load(), proc.seq.on.load() ? "ON" : "OFF");
+    }
+    run = false;
+    audio.join();
+    std::printf ("OK : 600 changements de son en %.1f s, %d blocs audio, sequenceur %s\n",
+                 (juce::Time::getMillisecondCounterHiRes() - t0) / 1000.0, blocks.load(), proc.seq.on.load() ? "toujours ON" : "ARRETE");
+    return 0;
+}
+
 int main (int argc, char** argv)
 {
     juce::ScopedJuceInitialiser_GUI init;
     const juce::String mode = argc > 1 ? argv[1] : "check";
+    if (mode == "stress") return stress();
     if (mode == "snap") return snap (argc > 2 ? argv[2] : "snaps");
     if (mode == "surge") return check (true);
     return check (false);

@@ -1,27 +1,30 @@
 # MODULE-SXT — Mode d'emploi
 
-*MODULE-SXT par ANKS Labs, version 1.1.x. Le moteur de Surge XT, avec une page cockpit, un séquenceur et 250 presets Surge choisis.*
+*MODULE-SXT par ANKS Labs, version 1.1.x. Le moteur de Surge XT, avec l'interface des machines ANKS Labs, un séquenceur et 250 presets Surge choisis.*
 
 ---
 
 ## 1. En deux minutes
 
 1. Ouvre MODULE-SXT dans Ableton (Plug-ins > VST3 > ANKS Labs > MODULE-SXT) et joue quelques notes.
-2. Clique sur le **nom du preset** en haut : les 250 sons Surge sont rangés par famille (BASSES, SEQUENCES / STABS, RYTHMES / PERCUSSIONS, LEADS, NAPPES, AMBIENT / ATMOSPHERES, TEXTURES / INDUS, IDM / EXPERIMENTAL).
+2. Clique sur **BANQUE** : les 250 sons Surge sont rangés par famille (BASSES, SEQUENCES / STABS, RYTHMES / PERCUSSIONS, LEADS, NAPPES, AMBIENT / ATMOSPHERES, TEXTURES / INDUS, IDM / EXPERIMENTAL). Clique sur un son pour l'écouter, puis **flèches haut / bas** pour passer au suivant. La case de recherche trouve un son par son nom ou son auteur.
 3. Les flèches `<` `>` passent d'un preset à l'autre ; **VARIER** fait bouger le son (Maj + clic = plus fort).
 4. Tourne les potards : on glisse vers le haut ou le bas, **Maj** pour aller finement, **double-clic** pour revenir à la valeur par défaut.
-5. Pour faire bouger un potard tout seul : **glisse une pastille** de la zone MODULATION (LFO 1, ENV FILTRE, MACRO 1…) **sur le potard**.
+5. Pour faire bouger un potard tout seul : **clic droit sur le potard > Brancher une source** (LFO 1, ENV FILTRE, MACRO 1…), ou page **SOURCES**.
 
 ---
 
 ## 2. L'écran
 
-| Rangée | Contenu |
+| Zone | Contenu |
 |---|---|
-| En-tête | presets, VARIER, CLAVIER, page MODULATION / SEQUENCEUR, taille P / M / G, VOLUME |
-| 1 | **OSC 1, OSC 2, OSC 3** (le type de chacun se choisit en haut à droite du bloc) et le **MIXEUR / FM** |
-| 2 | **FILTRES / SATURATION**, **ENVELOPPES** (volume et filtre), **JEU** |
-| 3 | **MODULATION** (12 LFO, sources de modulation) et **EFFETS** — ou le **SEQUENCEUR** |
+| En-tête | `<` **liste des presets** (rangée par famille) `>`, **BANQUE**, **SAVE**, **VARIER**, **CLAVIER**, un petit oscilloscope, la **règle de couleur** (glisser pour changer la teinte de toute l'interface) |
+| Gauche : FAMILLES | une page par famille : **OSC, MIXEUR, FILTRES, ENV, LFO, EFFETS, JEU, SOURCES, BANQUE, MES PRESETS** |
+| Centre | la page choisie, en deux écrans ; les onglets en haut choisissent l'oscillateur, le filtre, le LFO ou l'effet |
+| Droite | **MACROS** (1 à 6) et **SORTIE** (volume, vumètre) |
+| Bas | le **SÉQUENCEUR**, toujours visible : on peut changer de son pendant qu'il joue |
+
+La fenêtre s'ouvre à une taille qui tient dans ton écran. Tu peux l'agrandir ou la réduire en tirant le coin en bas à droite : tout garde ses proportions.
 
 Le moteur est celui de Surge XT : c'est la « scène A » de Surge qui joue. Tous ses réglages sont aussi visibles par Ableton (automation).
 
@@ -71,9 +74,8 @@ L'entrée audio et l'oscillateur String de Surge (modélisation physique) ne son
 
 ### Brancher une source
 
-- **Glisse une pastille sur un potard** : la modulation est branchée à 25 %. Un arc blanc autour du potard montre sa course.
-- **Clic sur une pastille** : elle est « armée » (allumée). Tant qu'elle l'est, **glisser un potard règle sa quantité de modulation** au lieu de sa valeur (de −100 % à +100 %). **Double-clic** sur le potard : enlève cette modulation. Re-clic sur la pastille pour la désarmer.
-- **Clic droit sur un potard** : la liste de ses modulations, avec des quantités toutes prêtes et « Supprimer ».
+- **Clic droit sur un potard > Brancher une source** : la source choisie module ce potard à 25 %. Un arc violet autour du potard montre sa course. Le même menu liste les modulations déjà branchées, avec des quantités toutes prêtes et « Supprimer ».
+- Page **SOURCES** : **glisse une pastille sur un potard** (des potards sont proposés sur la page même), ou **clic sur une pastille** pour l'« armer ». Tant qu'elle est armée, **glisser n'importe quel potard, sur n'importe quelle page, règle sa quantité de modulation** (de −100 % à +100 %) ; **double-clic** sur le potard enlève cette modulation. Re-clic sur la pastille pour la désarmer.
 
 ### Les sources
 
@@ -81,16 +83,16 @@ L'entrée audio et l'oscillateur String de Surge (modélisation physique) ne son
 |---|---|
 | LFO 1 à 6 | LFO par note (chaque note a le sien) |
 | S-LFO 1 à 6 | LFO de scène (un seul pour toutes les notes) |
-| ENV AMP, ENV FILTRE | les deux enveloppes |
+| ENV AMPLI, ENV FILTRE | les deux enveloppes |
 | VELOCITE, NOTE, MOLETTE, AFTERTOUCH, ALEA, ALTERNE | jeu et hasard |
 | MACRO 1 à 7 | les macros (automatisables dans Ableton) |
 | SEQ MOD | la voie MOD du séquenceur |
 
 ### Régler un LFO
 
-Choisis le LFO avec les boutons **LFO 1 … LFO 6, S1 … S6**. Tu règles : la **forme** (sinus, triangle, carré, rampe, bruit, S&H, enveloppe, step seq, **MSEG**, formule), le **déclenchement** (à chaque note, libre, au hasard), **unipolaire** ou non, **VITESSE**, **QUANTITE**, **FORME** (déformation), **PHASE**, puis son enveloppe (DELAI, ATTAQUE, TENUE, DECAY, MAINTIEN, RELACHE).
+Page **LFO** : choisis le LFO avec les onglets **LFO 1 … LFO 6, S-LFO 1 … S-LFO 6**. Tu règles : la **forme** (sinus, triangle, carré, rampe, bruit, S&H, enveloppe, step seq, **MSEG**, formule), le **déclenchement** (à chaque note, libre, au hasard), **unipolaire** ou non, **VITESSE**, **QUANTITE**, **FORME** (déformation), **PHASE**, puis son enveloppe (DELAI, ATTAQUE, TENUE, DECAY, MAINTIEN, RELACHE).
 
-Dans cette version, la page cockpit ne contient pas encore d'éditeur de MSEG point par point.
+Dans cette version, l'interface ne contient pas encore d'éditeur de MSEG point par point.
 
 ---
 
@@ -102,21 +104,23 @@ Quatre emplacements : **INSERT 1**, **INSERT 2** (sur le son du synthé) et **GL
 
 ## 9. Séquenceur
 
-Bouton **SEQUENCEUR** en haut. La grille fait jusqu'à 4 mesures de 16 pas.
+Le séquenceur est en bas, toujours visible. La grille fait jusqu'à 4 mesures de 16 pas. **Il continue de jouer quand tu changes de son** : c'est fait pour écouter les presets sur une boucle.
 
 - **Clic** sur un pas : l'allume ou l'éteint. **Glisser vers le haut / le bas** (ou molette) : change la note. **Clic droit** : efface.
-- **PLAY** lance la lecture (calée sur Ableton quand il joue, sinon sur son tempo libre). **REC** : les notes jouées s'écrivent sur le pas le plus proche.
-- **1 à 4 MES** : longueur ; **1/8, 1/16, 1/32** : vitesse ; **1 à 8** : les 8 motifs ; **<< >>** : décale le motif.
+- **SEQUENCEUR ON / OFF** lance ou arrête la lecture (calée sur Ableton quand il joue, sinon sur son tempo libre). **REC** : les notes jouées s'écrivent sur le pas le plus proche.
+- Listes : longueur (**1 à 4 mesures**) et vitesse (**1/8, 1/16, 1/32**). **MOTIF 1 à 8** : les 8 motifs ; **<< >>** : décale le motif.
 - **GATE** : durée des notes ; **TEMPO** : tempo libre (quand Ableton ne joue pas).
+- **CLAVIER** (en haut) remplace la grille par un clavier à jouer à la souris.
 - La voie **MOD** du séquenceur pilote la source **SEQ MOD** (macro 8).
 
 ---
 
 ## 10. Presets et VARIER
 
-- **Les presets** : **Init** (un oscillateur Classic, point de départ), puis **250 sons de Surge XT** choisis pour la techno, l'indus, l'électro, l'EBM, l'ambient et l'IDM, rangés en 8 familles. Ils sont **dans le programme** (application autonome et VST3) : rien à copier. Ils sonnent comme dans Surge, puisque c'est le même moteur. Les flèches `<` `>` passent de l'un à l'autre.
-- Certains utilisent les deux scènes de Surge (deux sons superposés) : ils jouent normalement, mais le cockpit ne montre que le premier.
-- **MES PRESETS** (dans le menu des presets) : enregistrer le son actuel, rouvrir tes sons, ouvrir le dossier (Documents\ANKS Labs\MODULE-SXT\Presets).
+- **Les presets** : **Init** (un oscillateur Classic, point de départ), puis **250 sons de Surge XT** choisis pour la techno, l'indus, l'électro, l'EBM, l'ambient et l'IDM, rangés en 8 familles. Ils sont **dans le programme** (application autonome et VST3) : rien à copier. Ils sonnent comme dans Surge, puisque c'est le même moteur.
+- **Trois façons de les parcourir** : la **liste en haut** (rangée par famille), les flèches `<` `>`, et la page **BANQUE** : boutons de famille, recherche par nom ou par auteur, clic pour charger, **flèches haut / bas du clavier** pour écouter le son suivant.
+- Certains utilisent les deux scènes de Surge (deux sons superposés) : ils jouent normalement, mais l'interface ne montre que le premier.
+- **SAVE** enregistre le son actuel. Page **MES PRESETS** : tes sons, et le bouton pour ouvrir leur dossier (Documents\ANKS Labs\MODULE-SXT\Presets).
 
 ---
 

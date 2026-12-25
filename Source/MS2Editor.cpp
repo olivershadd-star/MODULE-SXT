@@ -1,5 +1,6 @@
 /*
- * MS2 (ANKS Labs) : la page cockpit qui pilote le moteur Surge. GPL-3.0-or-later.
+ * MODULE-SXT (ANKS Labs) : l'interface qui pilote le moteur Surge, sur le modèle des machines ANKS Labs.
+ * GPL-3.0-or-later.
  */
 #include "MS2Editor.h"
 
@@ -18,9 +19,11 @@ juce::String frName (const juce::String& n)
         { "Hold", "TENUE" }, { "Drive", "DRIVE" }, { "Mix", "MIX" }, { "Feedback", "RETOUR" }, { "Width", "LARGEUR" },
         { "Pitch", "HAUTEUR" }, { "Volume", "VOLUME" }, { "Pan", "PAN" }, { "Shape", "FORME" }, { "Sync", "SYNC" },
         { "Pulse Width", "LARGEUR" }, { "Sub Mix", "SUB" }, { "Sub Width", "SUB LARG" }, { "Formant", "FORMANT" },
-        { "Skew Vertical", "INCLINE V" }, { "Saturate", "SATURE" }, { "Feedback", "RETOUR" }, { "FM Depth", "FM" },
+        { "Skew Vertical", "INCLINE V" }, { "Saturate", "SATURE" }, { "FM Depth", "FM" },
         { "Low Cut", "COUPE BAS" }, { "High Cut", "COUPE HAUT" }, { "Envelope Mod", "ENV" }, { "Keytrack", "CLAVIER" },
-        { "Portamento", "GLIDE" }, { "Velocity > VCA Gain", "VELOCITE" }, { "Osc Drift", "DERIVE" } };
+        { "Portamento", "GLIDE" }, { "Velocity > VCA Gain", "VELOCITE" }, { "Osc Drift", "DERIVE" },
+        { "Frequency", "FREQUENCE" }, { "Gain", "GAIN" }, { "Bandwidth", "LARGEUR B" }, { "Time", "TEMPS" },
+        { "Size", "TAILLE" }, { "Damping", "AMORTI" }, { "Pre-Delay", "PRE-DELAI" }, { "Depth", "PROFONDEUR" } };
     auto it = m.find (n);
     return it != m.end() ? it->second : n.toUpperCase().substring (0, 12);
 }
@@ -33,12 +36,46 @@ const std::vector<SourceDef>& sources()
         { ms_lfo5, "LFO 5", 0 }, { ms_lfo6, "LFO 6", 0 },
         { ms_slfo1, "S-LFO 1", 2 }, { ms_slfo2, "S-LFO 2", 2 }, { ms_slfo3, "S-LFO 3", 2 }, { ms_slfo4, "S-LFO 4", 2 },
         { ms_slfo5, "S-LFO 5", 2 }, { ms_slfo6, "S-LFO 6", 2 },
-        { ms_ampeg, "ENV AMP", 1 }, { ms_filtereg, "ENV FILTRE", 1 }, { ms_velocity, "VELOCITE", 3 },
+        { ms_ampeg, "ENV AMPLI", 1 }, { ms_filtereg, "ENV FILTRE", 1 }, { ms_velocity, "VELOCITE", 3 },
         { ms_keytrack, "NOTE", 3 }, { ms_modwheel, "MOLETTE", 3 }, { ms_aftertouch, "AFTERTOUCH", 3 },
         { ms_random_bipolar, "ALEA", 3 }, { ms_alternate_bipolar, "ALTERNE", 3 },
         { ms_ctrl1, "MACRO 1", 4 }, { ms_ctrl2, "MACRO 2", 4 }, { ms_ctrl3, "MACRO 3", 4 }, { ms_ctrl4, "MACRO 4", 4 },
         { ms_ctrl5, "MACRO 5", 4 }, { ms_ctrl6, "MACRO 6", 4 }, { ms_ctrl7, "MACRO 7", 4 }, { ms_ctrl8, "SEQ MOD", 5 } };
     return s;
+}
+
+enum Family { famOsc, famMix, famFilter, famEnv, famLfo, famFx, famPlay, famSources, famBank, famMine, numFamilies };
+const char* familyNames[numFamilies] = { "OSC", "MIXEUR", "FILTRES", "ENV", "LFO", "EFFETS", "JEU", "SOURCES", "BANQUE", "MES PRESETS" };
+const int familyRoles[numFamilies] = { 0, 3, 1, 2, 0, 5, 3, 4, 0, 4 };
+
+// Un panneau ANKS Labs : coin coupé en haut à gauche, trait de couleur, titre, équerre en bas à droite
+void drawPanel (juce::Graphics& g, juce::Rectangle<int> area, const juce::String& title, juce::Colour colour, const juce::String& right = {})
+{
+    const auto r = area.toFloat();
+    const float c = 10.0f;
+    juce::Path p;
+    p.startNewSubPath (r.getX() + c, r.getY());
+    p.lineTo (r.getRight(), r.getY());
+    p.lineTo (r.getRight(), r.getBottom());
+    p.lineTo (r.getX(), r.getBottom());
+    p.lineTo (r.getX(), r.getY() + c);
+    p.closeSubPath();
+    g.setColour (Pal::panel);
+    g.fillPath (p);
+    g.setColour (Pal::line);
+    g.strokePath (p, juce::PathStrokeType (1.0f));
+    g.setColour (colour);
+    g.fillRect (r.getX() + c, r.getY(), 46.0f, 2.5f);
+    g.drawLine (r.getRight() - 9.0f, r.getBottom() - 1.0f, r.getRight() - 1.0f, r.getBottom() - 1.0f, 1.5f);
+    g.drawLine (r.getRight() - 1.0f, r.getBottom() - 9.0f, r.getRight() - 1.0f, r.getBottom() - 1.0f, 1.5f);
+    g.setFont (Pal::mono (11.0f, true));
+    g.drawText (title, area.getX() + 14, area.getY() + 5, area.getWidth() - 28, 18, juce::Justification::centredLeft, true);
+    if (right.isNotEmpty())
+    {
+        g.setColour (Pal::dim);
+        g.setFont (Pal::mono (10.0f));
+        g.drawText (right, area.getX() + 14, area.getY() + 5, area.getWidth() - 28, 18, juce::Justification::centredRight, true);
+    }
 }
 } // namespace
 
@@ -54,7 +91,7 @@ struct MS2Editor::Content : public juce::Component, public juce::DragAndDropCont
     SurgeSceneStorage& sc() { return proc.scene (0); }
 
     //==========================================================================
-    // Potard lié à un réglage du moteur : valeur, anneau de modulation, glisser une source dessus
+    // Potard lié à un réglage du moteur : nom en haut, valeur en bas, anneau de modulation
     //==========================================================================
     struct Knob : public juce::Component, public juce::DragAndDropTarget
     {
@@ -90,53 +127,65 @@ struct MS2Editor::Content : public juce::Component, public juce::DragAndDropCont
                 shown = v; shownMod = m; repaint();
             }
         }
+        bool armedHere() const { return owner.armed >= 0 && valid() && owner.synth.isValidModulation (param()->id, (modsources) owner.armed); }
+
         void paint (juce::Graphics& g) override
         {
             const bool ok = valid();
             auto r = getLocalBounds().toFloat();
-            const float d = juce::jmin (r.getWidth() - 8.0f, r.getHeight() - 22.0f);
-            auto k = juce::Rectangle<float> (d, d).withCentre ({ r.getCentreX(), 4.0f + d * 0.5f });
+            g.setFont (Pal::mono (10.0f, true));
+            g.setColour (ok ? Pal::dim : Pal::line);
+            g.drawFittedText (label, getLocalBounds().removeFromTop (16), juce::Justification::centred, 1, 0.75f);
+
+            const float d = juce::jmin (r.getWidth() - 14.0f, r.getHeight() - 40.0f);
+            const auto k = juce::Rectangle<float> (d, d).withCentre ({ r.getCentreX(), 18.0f + d * 0.5f });
             const float a0 = juce::MathConstants<float>::pi * 1.25f, a1 = juce::MathConstants<float>::pi * 2.75f;
-            juce::Path bg; bg.addCentredArc (k.getCentreX(), k.getCentreY(), d * 0.42f, d * 0.42f, 0.0f, a0, a1, true);
+            const float rad = d * 0.44f;
+            juce::Path bg; bg.addCentredArc (k.getCentreX(), k.getCentreY(), rad, rad, 0.0f, a0, a1, true);
             g.setColour (Pal::line);
             g.strokePath (bg, juce::PathStrokeType (3.0f));
+            g.setColour (Pal::panelHi);
+            g.fillEllipse (k.reduced (d * 0.18f));
+            g.setColour (Pal::line);
+            g.drawEllipse (k.reduced (d * 0.18f), 1.0f);
+            juce::String valueText;
             if (ok)
             {
                 const float v = juce::jlimit (0.0f, 1.0f, owner.proc.getParam01 (param()));
                 const float av = a0 + (a1 - a0) * v;
-                juce::Path arc; arc.addCentredArc (k.getCentreX(), k.getCentreY(), d * 0.42f, d * 0.42f, 0.0f, a0, av, true);
+                juce::Path arc; arc.addCentredArc (k.getCentreX(), k.getCentreY(), rad, rad, 0.0f, a0, av, true);
                 g.setColour (colour);
                 g.strokePath (arc, juce::PathStrokeType (3.0f));
                 const float m = modTotal();
                 if (std::abs (m) > 0.001f)
                 {
                     const float am = juce::jlimit (a0, a1, av + (a1 - a0) * m);
-                    juce::Path ring; ring.addCentredArc (k.getCentreX(), k.getCentreY(), d * 0.5f, d * 0.5f, 0.0f, juce::jmin (av, am), juce::jmax (av, am), true);
-                    g.setColour (juce::Colours::white.withAlpha (0.85f));
+                    juce::Path ring; ring.addCentredArc (k.getCentreX(), k.getCentreY(), rad + 4.0f, rad + 4.0f, 0.0f, juce::jmin (av, am), juce::jmax (av, am), true);
+                    g.setColour (Pal::violet.withAlpha (0.9f));
                     g.strokePath (ring, juce::PathStrokeType (2.0f));
                 }
                 g.setColour (Pal::text);
-                g.drawLine (k.getCentreX(), k.getCentreY(), k.getCentreX() + std::cos (av - juce::MathConstants<float>::halfPi) * d * 0.32f,
-                            k.getCentreY() + std::sin (av - juce::MathConstants<float>::halfPi) * d * 0.32f, 2.0f);
-            }
-            if (owner.armed >= 0 && ok && owner.synth.isValidModulation (param()->id, (modsources) owner.armed))
-            {
-                g.setColour (juce::Colours::white.withAlpha (0.25f));
-                g.drawRoundedRectangle (r.reduced (1.0f), 4.0f, 1.0f);
-            }
-            g.setFont (Pal::mono (9.5f, true));
-            g.setColour (ok ? Pal::dim : Pal::line);
-            juce::String txt = label;
-            if (ok && (hover || dragging))
-                txt = owner.armed >= 0 && owner.synth.isValidModulation (param()->id, (modsources) owner.armed)
-                    ? "MOD " + juce::String (juce::roundToInt (owner.synth.getModDepth01 (param()->id, (modsources) owner.armed, 0, 0) * 100.0f)) + "%"
+                const float px = k.getCentreX() + std::cos (av - juce::MathConstants<float>::halfPi) * rad * 0.62f;
+                const float py = k.getCentreY() + std::sin (av - juce::MathConstants<float>::halfPi) * rad * 0.62f;
+                g.drawLine (k.getCentreX() + (px - k.getCentreX()) * 0.35f, k.getCentreY() + (py - k.getCentreY()) * 0.35f, px, py, 2.2f);
+                g.setColour (colour);
+                g.fillEllipse (k.getCentreX() + std::cos (av - juce::MathConstants<float>::halfPi) * rad - 2.5f,
+                               k.getCentreY() + std::sin (av - juce::MathConstants<float>::halfPi) * rad - 2.5f, 5.0f, 5.0f);
+                valueText = armedHere()
+                    ? "MOD " + juce::String (juce::roundToInt (owner.synth.getModDepth01 (param()->id, (modsources) owner.armed, 0, 0) * 100.0f)) + " %"
                     : juce::String (param()->get_display());
-            if (ok && (hover || dragging)) g.setColour (Pal::text);
-            g.drawFittedText (txt, getLocalBounds().removeFromBottom (16), juce::Justification::centred, 1, 0.7f);
+            }
+            if (armedHere())
+            {
+                g.setColour (Pal::violet.withAlpha (0.35f));
+                g.drawRect (r.reduced (1.0f), 1.0f);
+            }
+            g.setFont (Pal::mono (10.0f));
+            g.setColour (ok ? (hover || dragging ? Pal::text : Pal::dim) : Pal::line);
+            g.drawFittedText (valueText, getLocalBounds().removeFromBottom (16), juce::Justification::centred, 1, 0.7f);
         }
         void mouseEnter (const juce::MouseEvent&) override { hover = true; repaint(); }
         void mouseExit (const juce::MouseEvent&) override { hover = false; repaint(); }
-        bool armedHere() const { return owner.armed >= 0 && valid() && owner.synth.isValidModulation (param()->id, (modsources) owner.armed); }
         void mouseDown (const juce::MouseEvent& e) override
         {
             if (! valid()) return;
@@ -147,7 +196,7 @@ struct MS2Editor::Content : public juce::Component, public juce::DragAndDropCont
         }
         void mouseDrag (const juce::MouseEvent& e) override
         {
-            if (! dragging) return;
+            if (! dragging || ! valid()) return;
             const float sens = e.mods.isShiftDown() ? 900.0f : 220.0f;
             const float v = dragStart - (float) e.getDistanceFromDragStartY() / sens + (float) e.getDistanceFromDragStartX() / (sens * 2.0f);
             if (armedHere())
@@ -184,24 +233,33 @@ struct MS2Editor::Content : public juce::Component, public juce::DragAndDropCont
             juce::PopupMenu m;
             m.addSectionHeader (juce::String (p->get_full_name()));
             m.addItem (1, "Valeur par defaut");
-            int id = 100;
+            juce::PopupMenu add;
             std::vector<int> srcIds;
+            int id = 100;
             for (auto& s : sources())
-                if (owner.synth.isValidModulation (p->id, (modsources) s.ms) && owner.synth.isActiveModulation (p->id, (modsources) s.ms, 0, 0))
+                if (owner.synth.isValidModulation (p->id, (modsources) s.ms))
                 {
-                    juce::PopupMenu sub;
-                    for (int q : { -100, -50, -25, -10, 10, 25, 50, 100 })
-                        sub.addItem (id * 100 + 50 + q / 5, (q > 0 ? "+" : "") + juce::String (q) + " %");
-                    sub.addSeparator();
-                    sub.addItem (id * 100 + 99, "Supprimer");
-                    m.addSubMenu (juce::String (s.name) + "  " + juce::String (juce::roundToInt (owner.synth.getModDepth01 (p->id, (modsources) s.ms, 0, 0) * 100.0f)) + " %", sub);
+                    const bool active = owner.synth.isActiveModulation (p->id, (modsources) s.ms, 0, 0);
+                    if (active)
+                    {
+                        juce::PopupMenu sub;
+                        for (int q : { -100, -50, -25, -10, 10, 25, 50, 100 })
+                            sub.addItem (id * 100 + 50 + q / 5, (q > 0 ? "+" : "") + juce::String (q) + " %");
+                        sub.addSeparator();
+                        sub.addItem (id * 100 + 99, "Supprimer");
+                        m.addSubMenu (juce::String (s.name) + "  " + juce::String (juce::roundToInt (owner.synth.getModDepth01 (p->id, (modsources) s.ms, 0, 0) * 100.0f)) + " %", sub);
+                    }
+                    else
+                        add.addItem (id * 100 + 55, s.name);
                     srcIds.push_back (s.ms);
                     ++id;
                 }
+            m.addSeparator();
+            m.addSubMenu ("Brancher une source (25 %)", add);
             juce::Component::SafePointer<Knob> safe (this);
             m.showMenuAsync (juce::PopupMenu::Options(), [safe, srcIds] (int r)
             {
-                if (safe == nullptr || r <= 0) return;
+                if (safe == nullptr || r <= 0 || ! safe->valid()) return;
                 auto* pp = safe->param();
                 if (r == 1) { safe->owner.proc.setParam01 (pp, pp->get_default_value_f01()); return; }
                 const int idx = r / 100 - 100, code = r % 100;
@@ -219,6 +277,7 @@ struct MS2Editor::Content : public juce::Component, public juce::DragAndDropCont
         }
         void itemDropped (const SourceDetails& d) override
         {
+            if (! valid()) return;
             const auto ms = (modsources) d.description.toString().substring (4).getIntValue();
             if (std::abs (owner.synth.getModDepth01 (param()->id, ms, 0, 0)) < 0.001f)
                 owner.synth.setModDepth01 (param()->id, ms, 0, 0, 0.25f);
@@ -249,8 +308,8 @@ struct MS2Editor::Content : public juce::Component, public juce::DragAndDropCont
             clear (juce::dontSendNotification);
             if (p != nullptr && p->valtype == vt_bool)
             {
-                addItem (juce::String (p->get_name()).toUpperCase() + " : NON", 1000);
-                addItem (juce::String (p->get_name()).toUpperCase() + " : OUI", 1001);
+                addItem (frName (p->get_name()) + " : NON", 1000);
+                addItem (frName (p->get_name()) + " : OUI", 1001);
             }
             if (p != nullptr && p->valtype == vt_int)
                 for (int i = p->val_min.i; i <= p->val_max.i; ++i)
@@ -281,7 +340,7 @@ struct MS2Editor::Content : public juce::Component, public juce::DragAndDropCont
     };
 
     //==========================================================================
-    // Pastille de source de modulation : clic = armer (les potards règlent alors sa quantité), glisser = brancher
+    // Pastille de source : clic = armer (les potards règlent alors sa quantité), glisser = brancher
     //==========================================================================
     struct SourcePill : public juce::Component
     {
@@ -293,13 +352,14 @@ struct MS2Editor::Content : public juce::Component, public juce::DragAndDropCont
             const bool on = owner.armed == def.ms;
             auto r = getLocalBounds().toFloat().reduced (1.0f);
             const auto col = Pal::role (def.role);
-            g.setColour (on ? col.withAlpha (0.55f) : Pal::panelHi);
-            g.fillRoundedRectangle (r, 4.0f);
-            g.setColour (col.withAlpha (on ? 1.0f : 0.6f));
-            g.drawRoundedRectangle (r, 4.0f, 1.0f);
+            g.setColour (on ? col.withAlpha (0.45f) : Pal::panelHi);
+            g.fillRect (r);
+            g.setColour (col.withAlpha (on ? 1.0f : 0.55f));
+            g.drawRect (r, 1.0f);
+            g.fillRect (r.getX() + 5.0f, r.getY() + 5.0f, 5.0f, 5.0f);
             g.setColour (Pal::text);
-            g.setFont (Pal::mono (9.5f, true));
-            g.drawFittedText (def.name, getLocalBounds(), juce::Justification::centred, 1, 0.7f);
+            g.setFont (Pal::mono (11.0f, true));
+            g.drawFittedText (def.name, getLocalBounds().reduced (4, 0), juce::Justification::centred, 1, 0.75f);
         }
         void mouseDrag (const juce::MouseEvent& e) override
         {
@@ -317,347 +377,789 @@ struct MS2Editor::Content : public juce::Component, public juce::DragAndDropCont
     };
 
     //==========================================================================
+    // Écran graphique : oscilloscope de la sortie, ou forme d'une enveloppe
+    //==========================================================================
+    struct Screen : public juce::Component
+    {
+        Screen (Content& c, int m, juce::String t, juce::Colour col, int env = 0) : owner (c), mode (m), title (std::move (t)), colour (col), envIndex (env) {}
+        Content& owner;
+        int mode;                 // 0 oscilloscope, 1 enveloppe
+        juce::String title;
+        juce::Colour colour;
+        int envIndex;
+        std::vector<float> buf;
+
+        void paint (juce::Graphics& g) override
+        {
+            auto r = getLocalBounds().toFloat();
+            g.setColour (Pal::bg);
+            g.fillRect (r);
+            g.setColour (Pal::grid.withAlpha (0.55f));
+            for (int i = 1; i < 8; ++i) g.drawVerticalLine (juce::roundToInt (r.getWidth() * i / 8.0f), 0.0f, r.getHeight());
+            for (int i = 1; i < 4; ++i) g.drawHorizontalLine (juce::roundToInt (r.getHeight() * i / 4.0f), 0.0f, r.getWidth());
+            g.setColour (Pal::line);
+            g.drawRect (r, 1.0f);
+            juce::Path p;
+            if (mode == 0)
+            {
+                const int n = (int) buf.size();
+                for (int i = 0; i < n; ++i)
+                {
+                    const float x = r.getWidth() * (float) i / (float) juce::jmax (1, n - 1);
+                    const float y = r.getCentreY() - juce::jlimit (-1.0f, 1.0f, buf[(size_t) i]) * r.getHeight() * 0.42f;
+                    if (i == 0) p.startNewSubPath (x, y); else p.lineTo (x, y);
+                }
+            }
+            else
+            {
+                auto& e = owner.sc().adsr[envIndex];
+                auto t = [this] (Parameter& q) { return 0.06f + 0.94f * owner.proc.getParam01 (&q); };
+                const float a = t (e.a), d = t (e.d), rl = t (e.r), s = juce::jlimit (0.0f, 1.0f, e.s.val.f);
+                const float total = a + d + 0.6f + rl;
+                const float w = r.getWidth() - 16.0f, x0 = 8.0f, top = 12.0f, bot = r.getHeight() - 8.0f;
+                auto X = [&] (float v) { return x0 + w * v / total; };
+                auto Y = [&] (float lvl) { return bot - (bot - top) * lvl; };
+                p.startNewSubPath (X (0), Y (0));
+                p.lineTo (X (a), Y (1));
+                p.quadraticTo (X (a + d * 0.25f), Y (s + (1 - s) * 0.15f), X (a + d), Y (s));
+                p.lineTo (X (a + d + 0.6f), Y (s));
+                p.quadraticTo (X (a + d + 0.6f + rl * 0.25f), Y (s * 0.15f), X (total), Y (0));
+                juce::Path fill (p);
+                fill.lineTo (X (total), Y (0));
+                fill.closeSubPath();
+                g.setColour (colour.withAlpha (0.12f));
+                g.fillPath (fill);
+            }
+            g.setColour (colour.withAlpha (0.25f));
+            g.strokePath (p, juce::PathStrokeType (4.0f));
+            g.setColour (colour);
+            g.strokePath (p, juce::PathStrokeType (1.6f));
+            g.setColour (Pal::text);
+            g.setFont (Pal::mono (10.5f, true));
+            g.drawText (title, 8, 5, getWidth() - 16, 14, juce::Justification::centredLeft, true);
+        }
+        void tick()
+        {
+            if (mode == 1) { repaint(); return; }
+            const int n = 512;
+            buf.resize ((size_t) n);
+            const int end = owner.proc.scopePos.load();
+            const int size = MS2Processor::scopeSize;
+            int start = (end - n - 1024 + size) & (size - 1);
+            // départ sur un passage par zéro montant : la forme reste immobile
+            for (int i = 0; i < 1024; ++i)
+            {
+                const int a = (start + i) & (size - 1), b = (start + i + 1) & (size - 1);
+                if (owner.proc.scope[(size_t) a] <= 0.0f && owner.proc.scope[(size_t) b] > 0.0f) { start = b; break; }
+            }
+            float mx = 0.05f;
+            for (int i = 0; i < n; ++i) mx = juce::jmax (mx, std::abs (owner.proc.scope[(size_t) ((start + i) & (size - 1))]));
+            for (int i = 0; i < n; ++i) buf[(size_t) i] = owner.proc.scope[(size_t) ((start + i) & (size - 1))] / mx;
+            repaint();
+        }
+    };
+
+    //==========================================================================
+    // Macro : potard sur une macro du moteur (MACRO 1..6)
+    //==========================================================================
+    struct MacroKnob : public juce::Component
+    {
+        MacroKnob (Content& c, int i) : owner (c), index (i) {}
+        Content& owner;
+        int index;
+        float shown = -1.0f, dragStart = 0.0f;
+        juce::RangedAudioParameter* prm() const { return owner.proc.macroParam (index); }
+        void refresh()
+        {
+            if (auto* p = prm())
+                if (std::abs (p->getValue() - shown) > 0.0005f) { shown = p->getValue(); repaint(); }
+        }
+        void paint (juce::Graphics& g) override
+        {
+            auto* p = prm();
+            const float v = p ? p->getValue() : 0.0f;
+            juce::String name (owner.proc.patch().CustomControllerLabel[index]);
+            if (name.isEmpty() || name == "-") name = "MACRO " + juce::String (index + 1);
+            g.setColour (Pal::dim);
+            g.setFont (Pal::mono (10.0f, true));
+            g.drawFittedText (name.toUpperCase(), getLocalBounds().removeFromTop (14), juce::Justification::centred, 1, 0.7f);
+            const float d = (float) juce::jmin (getWidth() - 20, getHeight() - 30);
+            const auto k = juce::Rectangle<float> (d, d).withCentre ({ getWidth() * 0.5f, 16.0f + d * 0.5f });
+            const float a0 = juce::MathConstants<float>::pi * 1.25f, a1 = juce::MathConstants<float>::pi * 2.75f, av = a0 + (a1 - a0) * v;
+            juce::Path bg; bg.addCentredArc (k.getCentreX(), k.getCentreY(), d * 0.45f, d * 0.45f, 0.0f, a0, a1, true);
+            g.setColour (Pal::line);
+            g.strokePath (bg, juce::PathStrokeType (2.5f));
+            juce::Path arc; arc.addCentredArc (k.getCentreX(), k.getCentreY(), d * 0.45f, d * 0.45f, 0.0f, a0, av, true);
+            g.setColour (Pal::violet);
+            g.strokePath (arc, juce::PathStrokeType (2.5f));
+            g.setColour (Pal::panelHi);
+            g.fillEllipse (k.reduced (d * 0.2f));
+            g.setColour (Pal::text);
+            g.drawLine (k.getCentreX(), k.getCentreY(), k.getCentreX() + std::cos (av - juce::MathConstants<float>::halfPi) * d * 0.3f,
+                        k.getCentreY() + std::sin (av - juce::MathConstants<float>::halfPi) * d * 0.3f, 2.0f);
+            g.setColour (Pal::dim);
+            g.setFont (Pal::mono (10.0f));
+            g.drawText (juce::String (juce::roundToInt (v * 100.0f)) + "%", getLocalBounds().removeFromBottom (13), juce::Justification::centred);
+        }
+        void mouseDown (const juce::MouseEvent&) override { if (auto* p = prm()) { dragStart = p->getValue(); p->beginChangeGesture(); } }
+        void mouseDrag (const juce::MouseEvent& e) override
+        {
+            if (auto* p = prm())
+                p->setValueNotifyingHost (juce::jlimit (0.0f, 1.0f, dragStart - (float) e.getDistanceFromDragStartY() / (e.mods.isShiftDown() ? 900.0f : 220.0f)));
+            refresh();
+        }
+        void mouseUp (const juce::MouseEvent&) override { if (auto* p = prm()) p->endChangeGesture(); }
+        void mouseDoubleClick (const juce::MouseEvent&) override { if (auto* p = prm()) p->setValueNotifyingHost (0.0f); refresh(); }
+    };
+
+    //==========================================================================
+    // Navigateur de la banque : familles, recherche, liste ; flèches haut / bas = écouter le suivant
+    //==========================================================================
+    struct Browser : public juce::Component, private juce::ListBoxModel
+    {
+        struct Entry { juce::String name, family, author; int global; juce::String userName; };
+
+        explicit Browser (Content& c) : owner (c)
+        {
+            search.setTextToShowWhenEmpty ("rechercher un son...", Pal::dim);
+            search.setFont (Pal::mono (13.0f));
+            search.setColour (juce::TextEditor::backgroundColourId, Pal::bg);
+            search.setColour (juce::TextEditor::outlineColourId, Pal::line);
+            search.setColour (juce::TextEditor::textColourId, Pal::text);
+            search.onTextChange = [this] { applyFilter(); };
+            addAndMakeVisible (search);
+            list.setModel (this);
+            list.setRowHeight (24);
+            list.setColour (juce::ListBox::backgroundColourId, Pal::bg);
+            list.setColour (juce::ListBox::outlineColourId, Pal::line);
+            list.setOutlineThickness (1);
+            addAndMakeVisible (list);
+            rebuild();
+        }
+
+        void rebuild()
+        {
+            all.clear();
+            cats.clear();
+            cats.add ("TOUS");
+            for (int i = 0; i < MS2Processor::getNumFactoryPresets(); ++i)
+                all.push_back ({ MS2Processor::getFactoryPresetName (i), "INIT", "", i, {} });
+            const auto& lib = MS2Processor::library();
+            const int nf = MS2Processor::getNumFactoryPresets();
+            for (size_t i = 0; i < lib.size(); ++i)
+            {
+                all.push_back ({ lib[i].name, lib[i].family, lib[i].author, nf + (int) i, {} });
+                cats.addIfNotAlreadyThere (lib[i].family);
+            }
+            for (auto& n : owner.proc.getPresetNames())
+                all.push_back ({ n, "MES PRESETS", "", -1, n });
+            cats.add ("MES PRESETS");
+            catButtons.clear();
+            for (auto& c : cats)
+            {
+                auto* b = catButtons.add (new LedButton());
+                b->setButtonText (c);
+                b->setClickingTogglesState (false);
+                b->onClick = [this, c] { setCategory (c); };
+                addAndMakeVisible (b);
+            }
+            setCategory (catFilter);
+            resized();
+        }
+        void setCategory (const juce::String& c)
+        {
+            catFilter = cats.contains (c) ? c : "TOUS";
+            for (int i = 0; i < catButtons.size(); ++i)
+            {
+                const bool on = cats[i] == catFilter;
+                catButtons[i]->setToggleState (on, juce::dontSendNotification);
+                catButtons[i]->setLed (on ? 1.0f : 0.15f, Pal::role (i % 6));
+            }
+            applyFilter();
+        }
+        void applyFilter()
+        {
+            shown.clear();
+            const auto q = search.getText().trim();
+            for (auto& e : all)
+            {
+                if (catFilter != "TOUS" && e.family != catFilter) continue;
+                if (q.isNotEmpty() && ! e.name.containsIgnoreCase (q) && ! e.author.containsIgnoreCase (q) && ! e.family.containsIgnoreCase (q)) continue;
+                shown.push_back (e);
+            }
+            list.updateContent();
+            list.repaint();
+            selectCurrent();
+        }
+        void selectCurrent()
+        {
+            const int cur = owner.proc.getFactoryIndex();
+            const auto curName = owner.proc.getPresetDisplayName();
+            for (int i = 0; i < (int) shown.size(); ++i)
+                if ((cur >= 0 && shown[(size_t) i].global == cur) || (cur < 0 && shown[(size_t) i].global < 0 && shown[(size_t) i].userName == curName))
+                {
+                    picking = true;
+                    list.selectRow (i, false, true);
+                    list.scrollToEnsureRowIsOnscreen (i);
+                    picking = false;
+                    return;
+                }
+            picking = true;
+            list.deselectAllRows();
+            picking = false;
+        }
+        void resized() override
+        {
+            auto r = getLocalBounds();
+            auto left = r.removeFromLeft (190);
+            const int bh = juce::jmin (32, (left.getHeight() - 4) / juce::jmax (1, catButtons.size()));
+            for (int i = 0; i < catButtons.size(); ++i)
+                catButtons[i]->setBounds (left.getX(), left.getY() + i * bh, left.getWidth() - 8, bh - 4);
+            search.setBounds (r.removeFromTop (28));
+            r.removeFromTop (6);
+            list.setBounds (r);
+        }
+        int getNumRows() override { return (int) shown.size(); }
+        void paintListBoxItem (int row, juce::Graphics& g, int w, int h, bool selected) override
+        {
+            if (! juce::isPositiveAndBelow (row, (int) shown.size())) return;
+            const auto& e = shown[(size_t) row];
+            const int ci = juce::jmax (0, cats.indexOf (e.family));
+            if (selected)
+            {
+                g.setColour (Pal::role (ci % 6).withAlpha (0.25f));
+                g.fillRect (0, 0, w, h);
+                g.setColour (Pal::role (ci % 6));
+                g.fillRect (0, 0, 3, h);
+            }
+            else if (row % 2)
+            {
+                g.setColour (Pal::panel.withAlpha (0.6f));
+                g.fillRect (0, 0, w, h);
+            }
+            g.setColour (Pal::role (ci % 6));
+            g.fillRect (10, h / 2 - 3, 6, 6);
+            g.setColour (Pal::text);
+            g.setFont (Pal::mono (12.5f, true));
+            g.drawText (e.name, 26, 0, w * 50 / 100 - 26, h, juce::Justification::centredLeft, true);
+            g.setColour (Pal::dim);
+            g.setFont (Pal::mono (11.0f));
+            g.drawText (e.family, w * 50 / 100, 0, w * 28 / 100, h, juce::Justification::centredLeft, true);
+            g.drawText (e.author, w * 78 / 100, 0, w * 22 / 100 - 8, h, juce::Justification::centredLeft, true);
+        }
+        void listBoxItemClicked (int row, const juce::MouseEvent&) override { pick (row); }
+        void selectedRowsChanged (int row) override
+        {
+            // déplacement au clavier (flèches) : on écoute directement le son choisi
+            if (! picking && row >= 0 && list.hasKeyboardFocus (true)) pick (row);
+        }
+        void pick (int row)
+        {
+            if (! juce::isPositiveAndBelow (row, (int) shown.size())) return;
+            const auto e = shown[(size_t) row];
+            picking = true;
+            if (e.global >= 0) owner.proc.loadAnyPreset (e.global);
+            else if (! owner.proc.loadPreset (e.userName)) owner.showFlash ("PRESET ILLISIBLE");
+            picking = false;
+            list.grabKeyboardFocus();
+        }
+
+        Content& owner;
+        juce::TextEditor search;
+        juce::ListBox list { "banque", nullptr };
+        juce::OwnedArray<LedButton> catButtons;
+        std::vector<Entry> all, shown;
+        juce::StringArray cats;
+        juce::String catFilter { "TOUS" };
+        bool picking = false;
+    };
+
+    //==========================================================================
     // Construction
     //==========================================================================
-    juce::OwnedArray<Knob> knobs;
-    juce::OwnedArray<ParamCombo> combos;
-    juce::OwnedArray<juce::TextButton> buttons;
-    juce::OwnedArray<SourcePill> pills;
-    std::vector<juce::Component*> oscComps[3], fxComps, lfoComps, modPage, seqPage;
-    int oscTypeShown[3] { -1, -1, -1 }, fxTypeShown = -1, lfoShapeShown = -1;
-    int fxSlot = 0, lfoIndex = 0, page = 0;
-    juce::TextButton* presetBtn = nullptr;
-    juce::TextButton* lfoBtn[12] {};
-    juce::TextButton* fxBtn[4] {};
-    juce::TextButton* pageBtn[2] {};
-    std::unique_ptr<juce::MidiKeyboardComponent> keyboard;
+    // composants qui restent (en-tête, familles, macros, sortie, séquenceur)
+    juce::OwnedArray<juce::Component> fixed;
+    juce::OwnedArray<Knob> fixedKnobs;
+    juce::OwnedArray<MacroKnob> macroKnobs;
+    // composants de la page affichée
+    juce::OwnedArray<juce::Component> pageComps;
+    std::vector<Knob*> pageKnobs;
+    std::vector<ParamCombo*> pageCombos;
+    std::vector<Screen*> screens;
+
+    LedButton famButtons[numFamilies];
+    juce::OwnedArray<juce::TextButton> tabButtons;
+    juce::ComboBox presetBox;
+    juce::TextButton prevBtn { "<" }, nextBtn { ">" }, bankBtn { "BANQUE" }, saveBtn { "SAVE" }, mutateBtn { "VARIER" }, keysBtn { "CLAVIER" };
+    juce::TextButton seqOnBtn { "SEQUENCEUR OFF" }, recBtn { "REC" }, shiftL { "<<" }, shiftR { ">>" };
+    juce::TextButton patBtn[8];
+    juce::ComboBox barsBox, rateBox;
+    juce::Slider gateSlider, tempoSlider;
+    struct HueBar : public juce::Component
+    {
+        std::function<void (float)> onChange;
+        float value = 0.52f;
+        void paint (juce::Graphics& g) override
+        {
+            const auto r = getLocalBounds().toFloat().reduced (1.0f);
+            const auto bar = r.withTrimmedTop (r.getHeight() * 0.30f).withTrimmedBottom (r.getHeight() * 0.30f);
+            juce::ColourGradient grad (juce::Colour::fromHSV (0.0f, 0.8f, 1.0f, 1.0f), r.getX(), 0.0f, juce::Colour::fromHSV (1.0f, 0.8f, 1.0f, 1.0f), r.getRight(), 0.0f, false);
+            for (int i = 1; i < 6; ++i) grad.addColour ((double) i / 6.0, juce::Colour::fromHSV ((float) i / 6.0f, 0.8f, 1.0f, 1.0f));
+            g.setGradientFill (grad);
+            g.fillRect (bar);
+            g.setColour (juce::Colours::white);
+            g.fillRect (r.getX() + value * r.getWidth() - 1.5f, r.getY(), 3.0f, r.getHeight());
+        }
+        void set (int x) { value = juce::jlimit (0.0f, 1.0f, (float) x / (float) juce::jmax (1, getWidth())); repaint(); if (onChange) onChange (value); }
+        void mouseDown (const juce::MouseEvent& e) override { set (e.x); }
+        void mouseDrag (const juce::MouseEvent& e) override { set (e.x); }
+    } hueBar;
     std::unique_ptr<StepGrid> stepGrid;
+    std::unique_ptr<juce::MidiKeyboardComponent> keyboard;
+    std::unique_ptr<Screen> headScope;
+    Browser* browser = nullptr;
+
+    int family = famOsc;
+    int tab[numFamilies] {};
+    int builtFamily = -1, builtTab = -1, builtRev = -1;
+    int shownOscType = -1, shownFxType = -1, shownFilterType = -1;
+    int lastRev = -1, lastPresetIdx = -99;
+    juce::String lastPresetName;
     juce::String flash;
     double flashUntil = 0.0;
-    int lastRev = -1;
+    float peakShown = 0.0f;
 
-    struct Panel { juce::Rectangle<int> r; juce::String title; int role; };
-    std::vector<Panel> panels;
+    // zones (coordonnées de base 1280 x 660)
+    const juce::Rectangle<int> famPanel { 8, 58, 168, 420 }, screenA { 184, 86, 410, 392 }, screenB { 602, 86, 410, 392 },
+                               wide { 184, 58, 828, 420 }, macroPanel { 1020, 58, 252, 222 }, outPanel { 1020, 288, 252, 190 },
+                               seqPanel { 8, 486, 1264, 168 };
+    juce::String titleA, titleB, titleWide;
 
     static constexpr int fxSlots[4] = { fxslot_ains1, fxslot_ains2, fxslot_global1, fxslot_global2 };
 
-    Knob* knob (ParamGetter g, const juce::String& label, int x, int y, int role, int w = 62, std::vector<juce::Component*>* group = nullptr)
+    juce::TextButton* fixedButton (juce::TextButton& b, juce::Rectangle<int> r, std::function<void()> fn)
     {
-        auto* k = knobs.add (new Knob (*this, std::move (g), label, Pal::role (role)));
-        addAndMakeVisible (k);
-        k->setBounds (x, y, w, 70);
-        if (group) group->push_back (k);
-        return k;
-    }
-    ParamCombo* combo (ParamGetter g, int x, int y, int w, std::function<bool (int)> keep = {}, std::vector<juce::Component*>* group = nullptr)
-    {
-        auto* c = combos.add (new ParamCombo (*this, std::move (g), std::move (keep)));
-        addAndMakeVisible (c);
-        c->setBounds (x, y, w, 22);
-        c->fill();
-        if (group) group->push_back (c);
-        return c;
-    }
-    juce::TextButton* button (const juce::String& t, int x, int y, int w, int h, std::function<void()> fn, std::vector<juce::Component*>* group = nullptr)
-    {
-        auto* b = buttons.add (new juce::TextButton (t));
         addAndMakeVisible (b);
-        b->setBounds (x, y, w, h);
-        b->onClick = std::move (fn);
-        if (group) group->push_back (b);
-        return b;
-    }
-    template <typename T> void removeGroup (std::vector<juce::Component*>& g, juce::OwnedArray<T>& arr)
-    {
-        for (auto* c : g)
-            if (auto* t = dynamic_cast<T*> (c))
-                arr.removeObject (t);
-    }
-    void clearGroup (std::vector<juce::Component*>& g)
-    {
-        removeGroup (g, knobs);
-        removeGroup (g, combos);
-        removeGroup (g, buttons);
-        g.clear();
+        b.setBounds (r);
+        b.onClick = std::move (fn);
+        return &b;
     }
 
     void build()
     {
         // --- en-tête
-        button ("<", 300, 10, 30, 26, [this] { stepPreset (-1); });
-        presetBtn = button ("Init", 334, 10, 300, 26, [this] { presetMenu(); });
-        button (">", 638, 10, 30, 26, [this] { stepPreset (1); });
-        button ("VARIER", 680, 10, 80, 26, [this] { mutate (juce::ModifierKeys::currentModifiers.isShiftDown()); });
-        button ("CLAVIER", 766, 10, 80, 26, [this]
+        fixedButton (prevBtn, { 214, 12, 26, 28 }, [this] { stepPreset (-1); });
+        addAndMakeVisible (presetBox);
+        presetBox.setBounds (244, 12, 236, 28);
+        presetBox.onChange = [this] { presetBoxChanged(); };
+        fixedButton (nextBtn, { 484, 12, 26, 28 }, [this] { stepPreset (1); });
+        fixedButton (bankBtn, { 518, 12, 76, 28 }, [this] { setFamily (famBank); });
+        fixedButton (saveBtn, { 598, 12, 56, 28 }, [this] { saveDialog(); });
+        fixedButton (mutateBtn, { 658, 12, 70, 28 }, [this] { mutate (juce::ModifierKeys::currentModifiers.isShiftDown()); });
+        fixedButton (keysBtn, { 732, 12, 80, 28 }, [this] { toggleKeyboard(); });
+        headScope = std::make_unique<Screen> (*this, 0, "", Pal::cyan);
+        addAndMakeVisible (*headScope);
+        headScope->setBounds (820, 8, 192, 38);
+        addAndMakeVisible (hueBar);
+        hueBar.setBounds (1020, 12, 240, 28);
+        hueBar.onChange = [this] (float h)
         {
-            keyboard->setVisible (! keyboard->isVisible());
-            if (keyboard->isVisible()) keyboard->grabKeyboardFocus();
-        });
-        pageBtn[0] = button ("MODULATION", 858, 10, 110, 26, [this] { setPage (0); });
-        pageBtn[1] = button ("SEQUENCEUR", 972, 10, 110, 26, [this] { setPage (1); });
-        for (int i = 0; i < 3; ++i)
-            button (juce::String::charToString ("PMG"[i]), 1100 + i * 32, 10, 28, 26, [this, i]
-            {
-                if (auto* ed = findParentComponentOfClass<MS2Editor>()) ed->setScale (i == 0 ? 0.8f : i == 1 ? 1.0f : 1.25f);
-            });
-        knob ([this] { return &proc.patch().volume; }, "VOLUME", 1204, 0, 0, 64);
+            Pal::update (h);
+            if (auto* ed = findParentComponentOfClass<MS2Editor>()) { ed->laf.refreshColours(); ed->repaint(); }
+            builtRev = -1;           // reconstruit la page avec les nouvelles couleurs
+            stepGrid->setAccent (Pal::teal);
+            repaint();
+        };
+        fillPresetBox();
 
-        // --- oscillateurs
-        for (int o = 0; o < 3; ++o)
+        // --- familles
+        for (int i = 0; i < numFamilies; ++i)
         {
-            const int x0 = 8 + o * 306;
-            panels.push_back ({ { x0, 52, 300, 250 }, "OSC " + juce::String (o + 1), o == 0 ? 0 : o == 1 ? 4 : 5 });
-            buildOsc (o);
-        }
-        // --- mixeur
-        panels.push_back ({ { 926, 52, 346, 250 }, "MIXEUR  /  FM", 3 });
-        {
-            auto& s = sc();
-            const int x = 934;
-            knob ([&s] { return &s.level_o1; }, "OSC 1", x, 84, 3);
-            knob ([&s] { return &s.level_o2; }, "OSC 2", x + 66, 84, 3);
-            knob ([&s] { return &s.level_o3; }, "OSC 3", x + 132, 84, 3);
-            knob ([&s] { return &s.level_noise; }, "BRUIT", x + 198, 84, 3);
-            knob ([&s] { return &s.noise_colour; }, "COULEUR", x + 264, 84, 3);
-            knob ([&s] { return &s.level_ring_12; }, "RING 1x2", x, 168, 3);
-            knob ([&s] { return &s.level_ring_23; }, "RING 2x3", x + 66, 168, 3);
-            knob ([&s] { return &s.fm_depth; }, "FM", x + 132, 168, 3);
-            combo ([&s] { return &s.fm_switch; }, x + 198, 190, 130);
+            famButtons[i].setButtonText (familyNames[i]);
+            fixedButton (famButtons[i], { 14 + (i % 2) * 78, 86 + (i / 2) * 78, 74, 70 }, [this, i] { setFamily (i); });
         }
 
-        // --- filtres et saturation
-        panels.push_back ({ { 8, 308, 612, 220 }, "FILTRES  /  SATURATION", 1 });
+        // --- macros et sortie
+        for (int m = 0; m < 6; ++m)
         {
-            auto& s = sc();
-            auto keepFilter = [] (int) { return true; };
-            combo ([&s] { return &s.filterblock_configuration; }, 470, 312, 140);
-            for (int f = 0; f < 2; ++f)
-            {
-                const int y = 338 + f * 92;
-                combo ([&s, f] { return &s.filterunit[f].type; }, 16, y + 22, 170, keepFilter);
-                combo ([&s, f] { return &s.filterunit[f].subtype; }, 16, y + 50, 170);
-                knob ([&s, f] { return &s.filterunit[f].cutoff; }, "CUTOFF", 196, y, 1);
-                knob ([&s, f] { return &s.filterunit[f].resonance; }, "RESO", 262, y, 1);
-                knob ([&s, f] { return &s.filterunit[f].envmod; }, "ENV", 328, y, 1);
-                knob ([&s, f] { return &s.filterunit[f].keytrack; }, "CLAVIER", 394, y, 1);
-            }
-            combo ([&s] { return &s.wsunit.type; }, 470, 360, 140);
-            knob ([&s] { return &s.wsunit.drive; }, "DRIVE", 508, 388, 1);
-            knob ([&s] { return &s.filter_balance; }, "BALANCE", 470, 452, 1, 70);
-            knob ([&s] { return &s.feedback; }, "RETOUR", 540, 452, 1, 70);
+            auto* k = macroKnobs.add (new MacroKnob (*this, m));
+            addAndMakeVisible (k);
+            k->setBounds (1030 + (m % 2) * 118, 84 + (m / 2) * 64, 112, 62);
         }
-        // --- enveloppes
-        panels.push_back ({ { 626, 308, 300, 220 }, "ENVELOPPES  AMP  /  FILTRE", 2 });
         {
-            auto& s = sc();
-            const char* n[4] = { "ATTAQUE", "DECAY", "MAINTIEN", "RELACHE" };
-            for (int e = 0; e < 2; ++e)
-                for (int i = 0; i < 4; ++i)
-                    knob ([&s, e, i]
-                    {
-                        auto& en = s.adsr[e];
-                        return i == 0 ? &en.a : i == 1 ? &en.d : i == 2 ? &en.s : &en.r;
-                    }, n[i], 634 + i * 72, 336 + e * 92, e == 0 ? 2 : 1, 66);
-        }
-        // --- jeu
-        panels.push_back ({ { 932, 308, 340, 220 }, "JEU", 3 });
-        {
-            auto& s = sc();
-            combo ([&s] { return &s.polymode; }, 940, 340, 160);
-            knob ([&s] { return &s.portamento; }, "GLIDE", 1108, 330, 3);
-            knob ([&s] { return &s.pbrange_up; }, "BEND", 1174, 330, 3);
-            knob ([&s] { return &s.drift; }, "DERIVE", 940, 412, 3);
-            knob ([&s] { return &s.vca_velsense; }, "VELOCITE", 1006, 412, 3);
-            knob ([&s] { return &s.pan; }, "PAN", 1072, 412, 3);
-            knob ([&s] { return &s.width; }, "LARGEUR", 1138, 412, 3);
-            knob ([&s] { return &s.pitch; }, "HAUTEUR", 1204, 412, 3);
+            auto* k = fixedKnobs.add (new Knob (*this, [this] { return &proc.patch().volume; }, "VOLUME", Pal::cyan));
+            addAndMakeVisible (k);
+            k->setBounds (1036, 316, 150, 150);
         }
 
-        // --- page MODULATION : LFO / MSEG + sources ; EFFETS
-        panels.push_back ({ { 8, 534, 760, 228 }, "MODULATION  (clic sur une source = l'armer ; glisser sur un potard = brancher)", 0 });
-        for (int l = 0; l < 12; ++l)
-            modPage.push_back (lfoBtn[l] = button (l < 6 ? "LFO " + juce::String (l + 1) : "S" + juce::String (l - 5), 16 + l * 50, 560, 46, 20,
-                                                   [this, l] { lfoIndex = l; lfoShapeShown = -1; buildLfo(); }));
+        // --- séquenceur (toujours visible)
+        fixedButton (seqOnBtn, { 18, 512, 150, 26 }, [this] { proc.seq.on = ! proc.seq.on.load(); });
+        addAndMakeVisible (barsBox);
+        barsBox.setBounds (18, 544, 150, 24);
+        for (int b = 1; b <= 4; ++b) barsBox.addItem (juce::String (b) + (b == 1 ? " mesure" : " mesures"), b);
+        barsBox.onChange = [this] { proc.seq.bars = juce::jmax (1, barsBox.getSelectedId()); };
+        addAndMakeVisible (rateBox);
+        rateBox.setBounds (18, 572, 150, 24);
+        rateBox.addItem ("1/8", 1); rateBox.addItem ("1/16", 2); rateBox.addItem ("1/32", 3);
+        rateBox.onChange = [this] { proc.seq.rate = juce::jmax (0, rateBox.getSelectedId() - 1); };
+        for (auto* s : { &gateSlider, &tempoSlider })
         {
-            int i = 0;
-            for (auto& sdef : sources())
-            {
-                auto* pl = pills.add (new SourcePill (*this, sdef));
-                addAndMakeVisible (pl);
-                pl->setBounds (16 + (i % 14) * 53, 708 + (i / 14) * 26, 50, 22);
-                modPage.push_back (pl);
-                ++i;
-            }
+            s->setSliderStyle (juce::Slider::LinearHorizontal);
+            s->setTextBoxStyle (juce::Slider::NoTextBox, false, 0, 0);
+            addAndMakeVisible (*s);
         }
-        panels.push_back ({ { 774, 534, 498, 228 }, "EFFETS", 5 });
-        const char* fxNames[4] = { "INSERT 1", "INSERT 2", "GLOBAL 1", "GLOBAL 2" };
-        for (int f = 0; f < 4; ++f)
-            modPage.push_back (fxBtn[f] = button (fxNames[f], 782 + f * 72, 560, 68, 20, [this, f] { fxSlot = f; fxTypeShown = -1; buildFx(); }));
-
-        // --- page SÉQUENCEUR
-        stepGrid = std::make_unique<StepGrid> (proc.seq, Pal::role (5));
-        addChildComponent (*stepGrid);
-        stepGrid->setBounds (16, 590, 1000, 164);
-        seqPage.push_back (stepGrid.get());
-        seqPage.push_back (button ("PLAY", 16, 560, 70, 22, [this] { proc.seq.on = ! proc.seq.on.load(); }));
-        seqPage.push_back (button ("REC", 90, 560, 60, 22, [this] { proc.seq.rec = ! proc.seq.rec.load(); }));
-        for (int b = 1; b <= 4; ++b)
-            seqPage.push_back (button (juce::String (b) + " MES", 160 + (b - 1) * 62, 560, 58, 22, [this, b] { proc.seq.bars = b; }));
-        const char* rates[3] = { "1/8", "1/16", "1/32" };
-        for (int r = 0; r < 3; ++r)
-            seqPage.push_back (button (rates[r], 416 + r * 52, 560, 48, 22, [this, r] { proc.seq.rate = r; }));
+        gateSlider.setRange (5.0, 100.0, 1.0);
+        gateSlider.setBounds (66, 600, 70, 22);
+        gateSlider.onValueChange = [this] { proc.seq.gate = (float) gateSlider.getValue() / 100.0f; repaint (seqPanel); };
+        tempoSlider.setRange (40.0, 240.0, 1.0);
+        tempoSlider.setBounds (66, 626, 70, 22);
+        tempoSlider.onValueChange = [this] { proc.seq.tempo = (float) tempoSlider.getValue(); repaint (seqPanel); };
         for (int p = 0; p < 8; ++p)
-            seqPage.push_back (button (juce::String (p + 1), 580 + p * 30, 560, 28, 22, [this, p] { proc.seq.data.selectPattern (p); }));
-        seqPage.push_back (button ("<<", 830, 560, 36, 22, [this] { proc.seq.data.rotate (-1, proc.seq.bars.load() * 16); }));
-        seqPage.push_back (button (">>", 870, 560, 36, 22, [this] { proc.seq.data.rotate (1, proc.seq.bars.load() * 16); }));
-        seqPage.push_back (button ("GATE -", 1030, 600, 110, 24, [this] { proc.seq.gate = juce::jmax (0.05f, proc.seq.gate.load() - 0.1f); }));
-        seqPage.push_back (button ("GATE +", 1150, 600, 110, 24, [this] { proc.seq.gate = juce::jmin (1.0f, proc.seq.gate.load() + 0.1f); }));
-        seqPage.push_back (button ("TEMPO -", 1030, 640, 110, 24, [this] { proc.seq.tempo = juce::jmax (40.0f, proc.seq.tempo.load() - 5.0f); }));
-        seqPage.push_back (button ("TEMPO +", 1150, 640, 110, 24, [this] { proc.seq.tempo = juce::jmin (240.0f, proc.seq.tempo.load() + 5.0f); }));
-
+        {
+            patBtn[p].setButtonText (juce::String (p + 1));
+            fixedButton (patBtn[p], { 820 + p * 30, 490, 28, 20 }, [this, p] { proc.seq.data.selectPattern (p); });
+        }
+        fixedButton (shiftL, { 1066, 490, 34, 20 }, [this] { proc.seq.data.rotate (-1, proc.seq.bars.load() * 16); });
+        fixedButton (shiftR, { 1102, 490, 34, 20 }, [this] { proc.seq.data.rotate (1, proc.seq.bars.load() * 16); });
+        fixedButton (recBtn, { 1142, 490, 56, 20 }, [this] { proc.seq.rec = ! proc.seq.rec.load(); });
+        stepGrid = std::make_unique<StepGrid> (proc.seq, Pal::teal);
+        addAndMakeVisible (*stepGrid);
+        stepGrid->setBounds (184, 514, 1076, 134);
         keyboard = std::make_unique<juce::MidiKeyboardComponent> (proc.keyboardState, juce::MidiKeyboardComponent::horizontalKeyboard);
         addChildComponent (*keyboard);
-        keyboard->setBounds (8, 680, 1264, 84);
+        keyboard->setBounds (184, 514, 1076, 134);
         keyboard->setAvailableRange (24, 108);
         keyboard->setLowestVisibleKey (36);
 
-        buildLfo();
-        buildFx();
-        setPage (0);
+        setFamily (famOsc);
         refreshAll();
     }
 
     //==========================================================================
-    // Un bloc d'oscillateur : type, puis ses réglages
+    // Pages
     //==========================================================================
-    void buildOsc (int o)
+    void setFamily (int f)
     {
-        clearGroup (oscComps[o]);
-        auto& osc = sc().osc[o];
-        const int x0 = 8 + o * 306, role = o == 0 ? 0 : o == 1 ? 4 : 5;
-        const int type = osc.type.val.i;
-        oscTypeShown[o] = type;
+        family = f;
+        builtFamily = -1;
+        rebuildPage();
+    }
 
-        // types proposés : pas d'entrée audio ni de modélisation physique (String)
-        combo ([&osc] { return &osc.type; }, x0 + 150, 55, 142, [] (int t) { return t != ot_string && t != ot_audioinput; }, &oscComps[o]);
+    void clearPage()
+    {
+        browser = nullptr;
+        pageKnobs.clear();
+        pageCombos.clear();
+        screens.clear();
+        pageComps.clear();
+        tabButtons.clear();
+    }
 
-        int y = 84;
-        // réglages : listes pour les choix, potards pour le reste
-        // d'abord les listes (choix), côte à côte ; ensuite les potards
-        int cx = 0;
-        for (int k = 0; k < n_osc_params; ++k)
+    void setTabs (const juce::StringArray& names)
+    {
+        const int n = names.size();
+        if (n == 0) return;
+        const int w = juce::jmin (130, (828 - (n - 1) * 3) / n);
+        for (int i = 0; i < n; ++i)
         {
-            auto* p = &osc.p[k];
-            if (p->ctrltype == ct_none || ! p->is_discrete_selection()) continue;
-            auto keep = [p] (int i)
-            {
-                if (p->ctrltype != ct_twist_engine) return true;
-                const auto n = juce::String (p->get_display (true, p->value_to_normalized ((float) i)));
-                return ! (n.containsIgnoreCase ("String") || n.containsIgnoreCase ("Modal"));     // pas de modélisation physique
-            };
-            combo ([&osc, k] { return &osc.p[k]; }, x0 + 8 + cx * 144, y, 140, keep, &oscComps[o]);
-            if (++cx == 2) { cx = 0; y += 26; }
+            auto* b = tabButtons.add (new juce::TextButton (names[i]));
+            addAndMakeVisible (b);
+            b->setBounds (184 + i * (w + 3), 58, w, 24);
+            b->setClickingTogglesState (false);
+            b->setToggleState (i == tab[family], juce::dontSendNotification);
+            b->onClick = [this, i] { tab[family] = i; builtFamily = -1; rebuildPage(); };
         }
-        if (cx > 0) y += 26;
+    }
 
-        int kx = 0, ky = 0;
-        for (int k = 0; k < n_osc_params; ++k)
+    struct KnobDef { ParamGetter get; juce::String label; };
+
+    // Remplit un écran : graphique (si la place le permet), listes (2 par ligne), potards (4 par ligne)
+    void fillScreen (juce::Rectangle<int> area, std::vector<ParamGetter> combosIn, std::vector<std::function<bool (int)>> keeps,
+                     std::vector<KnobDef> knobsIn, int role, int gfxMode, const juce::String& gfxTitle, int env = 0)
+    {
+        auto in = area.reduced (10).withTrimmedTop (22);
+        const int comboRows = ((int) combosIn.size() + 1) / 2;
+        const int knobRows = ((int) knobsIn.size() + 3) / 4;
+        const bool gfx = gfxMode >= 0 && knobRows <= 1 && comboRows <= 2;
+        if (gfx)
         {
-            auto* p = &osc.p[k];
-            if (p->ctrltype == ct_none) continue;
-            if (p->is_discrete_selection())
+            auto* s = new Screen (*this, gfxMode, gfxTitle, Pal::role (role), env);
+            pageComps.add (s);
+            addAndMakeVisible (s);
+            s->setBounds (in.removeFromTop (juce::jmin (196, in.getHeight() - comboRows * 30 - 128 - 4)));
+            screens.push_back (s);
+            in.removeFromTop (6);
+        }
+        const int cw = (in.getWidth() - 6) / 2;
+        for (size_t i = 0; i < combosIn.size(); ++i)
+        {
+            auto* c = new ParamCombo (*this, combosIn[i], i < keeps.size() ? keeps[i] : std::function<bool (int)> {});
+            pageComps.add (c);
+            addAndMakeVisible (c);
+            c->setBounds (in.getX() + (int) (i % 2) * (cw + 6), in.getY() + (int) (i / 2) * 30, cw, 26);
+            c->fill();
+            pageCombos.push_back (c);
+        }
+        in.removeFromTop (comboRows * 30 + (comboRows > 0 ? 4 : 0));
+        const int kw = in.getWidth() / 4;
+        const int kh = juce::jmin (128, knobRows > 0 ? in.getHeight() / knobRows : 128);
+        for (size_t i = 0; i < knobsIn.size() && i < 12; ++i)
+        {
+            auto* k = new Knob (*this, knobsIn[i].get, knobsIn[i].label, Pal::role (role));
+            pageComps.add (k);
+            addAndMakeVisible (k);
+            k->setBounds (in.getX() + (int) (i % 4) * kw, in.getY() + (int) (i / 4) * kh, kw, kh);
+            pageKnobs.push_back (k);
+        }
+    }
+
+    void rebuildPage()
+    {
+        clearPage();
+        builtFamily = family;
+        builtTab = tab[family];
+        builtRev = proc.uiRevision.load();
+        for (int i = 0; i < numFamilies; ++i)
+        {
+            famButtons[i].setToggleState (i == family, juce::dontSendNotification);
+            famButtons[i].setLed (i == family ? 1.0f : 0.25f, Pal::role (familyRoles[i]));
+        }
+        titleA = titleB = titleWide = {};
+        auto& s = sc();
+        const int role = familyRoles[family];
+
+        switch (family)
+        {
+            case famOsc:
             {
-                continue;
+                setTabs ({ "OSC 1", "OSC 2", "OSC 3" });
+                const int o = tab[famOsc];
+                auto& osc = s.osc[o];
+                shownOscType = osc.type.val.i;
+                std::vector<ParamGetter> combos { [&osc] { return &osc.type; } };
+                std::vector<std::function<bool (int)>> keeps { [] (int t) { return t != ot_string && t != ot_audioinput; } };
+                std::vector<KnobDef> knobs, rest;
+                for (int k = 0; k < n_osc_params; ++k)
+                {
+                    auto* p = &osc.p[k];
+                    if (p->ctrltype == ct_none) continue;
+                    if (p->is_discrete_selection())
+                    {
+                        combos.push_back ([&osc, k] { return &osc.p[k]; });
+                        keeps.push_back ([p] (int i)
+                        {
+                            if (p->ctrltype != ct_twist_engine) return true;
+                            const auto n = juce::String (p->get_display (true, p->value_to_normalized ((float) i)));
+                            return ! (n.containsIgnoreCase ("String") || n.containsIgnoreCase ("Modal"));   // pas de modélisation physique
+                        });
+                    }
+                    else (knobs.size() < 4 ? knobs : rest).push_back ({ [&osc, k] { return &osc.p[k]; }, frName (p->get_name()) });
+                }
+                Parameter* lv[3] = { &s.level_o1, &s.level_o2, &s.level_o3 };
+                Parameter* level = lv[o];
+                rest.push_back ({ [&osc] { return &osc.octave; }, "OCTAVE" });
+                rest.push_back ({ [&osc] { return &osc.pitch; }, "ACCORD" });
+                rest.push_back ({ [level] { return level; }, "NIVEAU" });
+                const juce::String typeName = juce::String (osc.type.get_display()).toUpperCase();
+                titleA = "OSC " + juce::String (o + 1) + "   //   " + typeName;
+                titleB = "OSC " + juce::String (o + 1) + "   //   HAUTEUR ET NIVEAU";
+                fillScreen (screenA, combos, keeps, knobs, o == 0 ? 0 : o == 1 ? 4 : 5, 0, "SORTIE   oscilloscope");
+                fillScreen (screenB, { [&osc] { return &osc.keytrack; }, [&osc] { return &osc.retrigger; } }, {}, rest, o == 0 ? 1 : o == 1 ? 3 : 0, 0, "SORTIE   oscilloscope");
+                break;
             }
-            const juce::String lbl = frName (p->get_name());
-            knob ([&osc, k] { return &osc.p[k]; }, lbl, x0 + 8 + kx * 72, y + 4 + ky * 74, role, 68, &oscComps[o]);
-            if (++kx == 4) { kx = 0; ++ky; }
+            case famMix:
+                titleA = "MIXEUR   //   NIVEAUX";
+                titleB = "MIXEUR   //   ANNEAU, FM, BRUIT";
+                fillScreen (screenA, { [&s] { return &s.mute_o1; }, [&s] { return &s.mute_o2; }, [&s] { return &s.mute_o3; }, [&s] { return &s.mute_noise; } }, {},
+                            { { [&s] { return &s.level_o1; }, "OSC 1" }, { [&s] { return &s.level_o2; }, "OSC 2" },
+                              { [&s] { return &s.level_o3; }, "OSC 3" }, { [&s] { return &s.level_noise; }, "BRUIT" } }, 3, 0, "SORTIE   oscilloscope");
+                fillScreen (screenB, { [&s] { return &s.fm_switch; } }, {},
+                            { { [&s] { return &s.level_ring_12; }, "RING 1x2" }, { [&s] { return &s.level_ring_23; }, "RING 2x3" },
+                              { [&s] { return &s.fm_depth; }, "FM" }, { [&s] { return &s.noise_colour; }, "COULEUR" } }, 4, 0, "SORTIE   oscilloscope");
+                break;
+            case famFilter:
+            {
+                setTabs ({ "FILTRE 1", "FILTRE 2" });
+                const int f = tab[famFilter];
+                shownFilterType = s.filterunit[f].type.val.i;
+                titleA = "FILTRE " + juce::String (f + 1) + "   //   " + juce::String (s.filterunit[f].type.get_display()).toUpperCase();
+                titleB = "BRANCHEMENT   //   SATURATION";
+                fillScreen (screenA, { [&s, f] { return &s.filterunit[f].type; }, [&s, f] { return &s.filterunit[f].subtype; } }, {},
+                            { { [&s, f] { return &s.filterunit[f].cutoff; }, "CUTOFF" }, { [&s, f] { return &s.filterunit[f].resonance; }, "RESO" },
+                              { [&s, f] { return &s.filterunit[f].envmod; }, "ENV" }, { [&s, f] { return &s.filterunit[f].keytrack; }, "CLAVIER" } }, 1, 0, "SORTIE   oscilloscope");
+                fillScreen (screenB, { [&s] { return &s.filterblock_configuration; }, [&s] { return &s.wsunit.type; } }, {},
+                            { { [&s] { return &s.wsunit.drive; }, "DRIVE" }, { [&s] { return &s.filter_balance; }, "BALANCE" },
+                              { [&s] { return &s.feedback; }, "RETOUR" } }, 2, 0, "SORTIE   oscilloscope");
+                break;
+            }
+            case famEnv:
+                for (int e = 0; e < 2; ++e)
+                {
+                    auto& en = s.adsr[e];
+                    (e == 0 ? titleA : titleB) = e == 0 ? "ENVELOPPE   //   AMPLI (volume)" : "ENVELOPPE   //   FILTRE";
+                    fillScreen (e == 0 ? screenA : screenB, { [&en] { return &en.mode; } }, {},
+                                { { [&en] { return &en.a; }, "ATTAQUE" }, { [&en] { return &en.d; }, "DECAY" },
+                                  { [&en] { return &en.s; }, "MAINTIEN" }, { [&en] { return &en.r; }, "RELACHE" } }, e == 0 ? 2 : 1, 1,
+                                e == 0 ? "AMPLI" : "FILTRE", e);
+                }
+                break;
+            case famLfo:
+            {
+                setTabs ({ "LFO 1", "LFO 2", "LFO 3", "LFO 4", "LFO 5", "LFO 6", "S-LFO 1", "S-LFO 2", "S-LFO 3", "S-LFO 4", "S-LFO 5", "S-LFO 6" });
+                const int l = tab[famLfo];
+                auto& lf = s.lfo[l];
+                const juce::String nm = l < 6 ? "LFO " + juce::String (l + 1) : "S-LFO " + juce::String (l - 5);
+                titleA = nm + "   //   " + juce::String (lf.shape.get_display()).toUpperCase();
+                titleB = nm + "   //   SON ENVELOPPE";
+                fillScreen (screenA, { [&lf] { return &lf.shape; }, [&lf] { return &lf.trigmode; }, [&lf] { return &lf.unipolar; } }, {},
+                            { { [&lf] { return &lf.rate; }, "VITESSE" }, { [&lf] { return &lf.magnitude; }, "QUANTITE" },
+                              { [&lf] { return &lf.deform; }, "FORME" }, { [&lf] { return &lf.start_phase; }, "PHASE" } }, 0, 0, "SORTIE   oscilloscope");
+                fillScreen (screenB, {}, {},
+                            { { [&lf] { return &lf.delay; }, "DELAI" }, { [&lf] { return &lf.attack; }, "ATTAQUE" }, { [&lf] { return &lf.hold; }, "TENUE" },
+                              { [&lf] { return &lf.decay; }, "DECAY" }, { [&lf] { return &lf.sustain; }, "MAINTIEN" }, { [&lf] { return &lf.release; }, "RELACHE" } },
+                            1, -1, {});
+                break;
+            }
+            case famFx:
+            {
+                setTabs ({ "INSERT 1", "INSERT 2", "GLOBAL 1", "GLOBAL 2" });
+                const int slot = fxSlots[tab[famFx]];
+                auto& fx = proc.patch().fx[slot];
+                shownFxType = fx.type.val.i;
+                std::vector<ParamGetter> combosA { [&fx] { return &fx.type; } }, combosB;
+                std::vector<std::function<bool (int)>> keeps { [] (int t) { return t != fxt_vocoder && t != fxt_audio_input; } };
+                std::vector<KnobDef> knobsA, knobsB;
+                for (int k = 0; k < n_fx_params; ++k)
+                {
+                    auto* p = &fx.p[k];
+                    if (p->ctrltype == ct_none) continue;
+                    if (p->is_discrete_selection()) (combosA.size() < 4 ? combosA : combosB).push_back ([&fx, k] { return &fx.p[k]; });
+                    else (knobsA.size() < 4 ? knobsA : knobsB).push_back ({ [&fx, k] { return &fx.p[k]; }, frName (p->get_name()) });
+                }
+                const char* names[4] = { "INSERT 1", "INSERT 2", "GLOBAL 1", "GLOBAL 2" };
+                titleA = juce::String (names[tab[famFx]]) + "   //   " + juce::String (fx.type.get_display()).toUpperCase();
+                titleB = juce::String (names[tab[famFx]]) + "   //   SUITE DES REGLAGES";
+                fillScreen (screenA, combosA, keeps, knobsA, 5, 0, "SORTIE   oscilloscope");
+                fillScreen (screenB, combosB, {}, knobsB, 0, knobsB.empty() && combosB.empty() ? 0 : -1, "SORTIE   oscilloscope");
+                break;
+            }
+            case famPlay:
+                titleA = "JEU   //   POLYPHONIE ET GLISSE";
+                titleB = "JEU   //   SORTIE DE LA SCENE";
+                fillScreen (screenA, { [&s] { return &s.polymode; } }, {},
+                            { { [&s] { return &s.portamento; }, "GLIDE" }, { [&s] { return &s.pbrange_up; }, "BEND" },
+                              { [&s] { return &s.drift; }, "DERIVE" }, { [&s] { return &s.vca_velsense; }, "VELOCITE" } }, 3, 0, "SORTIE   oscilloscope");
+                fillScreen (screenB, {}, {},
+                            { { [&s] { return &s.pan; }, "PAN" }, { [&s] { return &s.width; }, "LARGEUR" },
+                              { [&s] { return &s.pitch; }, "HAUTEUR" }, { [&s] { return &s.volume; }, "NIVEAU" } }, 4, 0, "SORTIE   oscilloscope");
+                break;
+            case famSources:
+            {
+                titleWide = "SOURCES DE MODULATION   //   glisser sur un potard = brancher   -   clic = armer, puis glisser un potard = quantite";
+                int i = 0;
+                for (auto& sdef : sources())
+                {
+                    auto* pl = new SourcePill (*this, sdef);
+                    pageComps.add (pl);
+                    addAndMakeVisible (pl);
+                    pl->setBounds (198 + (i % 7) * 114, 98 + (i / 7) * 52, 108, 44);
+                    ++i;
+                }
+                // quelques potards pour brancher sans changer de page
+                auto& f0 = s.filterunit[0];
+                std::vector<KnobDef> quick { { [&f0] { return &f0.cutoff; }, "CUTOFF 1" }, { [&f0] { return &f0.resonance; }, "RESO 1" },
+                                             { [&s] { return &s.wsunit.drive; }, "DRIVE" }, { [&s] { return &s.osc[0].pitch; }, "ACCORD 1" },
+                                             { [&s] { return &s.level_noise; }, "BRUIT" }, { [&s] { return &s.pan; }, "PAN" },
+                                             { [&s] { return &s.width; }, "LARGEUR" }, { [&s] { return &s.level_o1; }, "OSC 1" } };
+                for (size_t q = 0; q < quick.size(); ++q)
+                {
+                    auto* k = new Knob (*this, quick[q].get, quick[q].label, Pal::role ((int) q % 6));
+                    pageComps.add (k);
+                    addAndMakeVisible (k);
+                    k->setBounds (198 + (int) q * 100, 318, 96, 120);
+                    pageKnobs.push_back (k);
+                }
+                break;
+            }
+            case famBank:
+            case famMine:
+            {
+                titleWide = family == famBank ? "BANQUE   //   clic = charger   -   fleches haut / bas = ecouter le son suivant"
+                                              : "MES PRESETS   //   SAVE (en haut) pour enregistrer le son actuel";
+                browser = new Browser (*this);
+                pageComps.add (browser);
+                addAndMakeVisible (browser);
+                browser->setBounds (wide.reduced (12).withTrimmedTop (24));
+                browser->setCategory (family == famMine ? "MES PRESETS" : browser->catFilter);
+                if (family == famMine)
+                {
+                    auto* b = new juce::TextButton ("OUVRIR LE DOSSIER");
+                    pageComps.add (b);
+                    addAndMakeVisible (b);
+                    b->setBounds (wide.getRight() - 170, wide.getY() + 4, 156, 20);
+                    b->onClick = [] { auto d = MS2Processor::getPresetDirectory(); d.createDirectory(); d.startAsProcess(); };
+                }
+                browser->list.grabKeyboardFocus();
+                break;
+            }
+            default: break;
         }
-        // hauteur et octave de l'oscillateur
-        knob ([&osc] { return &osc.octave; }, "OCTAVE", x0 + 8 + kx * 72, y + 4 + ky * 74, role, 68, &oscComps[o]);
-        if (++kx == 4) { kx = 0; ++ky; }
-        knob ([&osc] { return &osc.pitch; }, "ACCORD", x0 + 8 + kx * 72, y + 4 + ky * 74, role, 68, &oscComps[o]);
-    }
-
-    //==========================================================================
-    void buildLfo()
-    {
-        clearGroup (lfoComps);
-        auto& lf = sc().lfo[lfoIndex];
-        lfoShapeShown = lf.shape.val.i;
-        const int y = 588;
-        combo ([&lf] { return &lf.shape; }, 16, y, 120, {}, &lfoComps);
-        combo ([&lf] { return &lf.trigmode; }, 16, y + 28, 120, {}, &lfoComps);
-        combo ([&lf] { return &lf.unipolar; }, 16, y + 56, 120, {}, &lfoComps);
-        knob ([&lf] { return &lf.rate; }, "VITESSE", 144, y, 0, 62, &lfoComps);
-        knob ([&lf] { return &lf.magnitude; }, "QUANTITE", 208, y, 0, 62, &lfoComps);
-        knob ([&lf] { return &lf.deform; }, "FORME", 272, y, 0, 62, &lfoComps);
-        knob ([&lf] { return &lf.start_phase; }, "PHASE", 336, y, 0, 62, &lfoComps);
-        knob ([&lf] { return &lf.delay; }, "DELAI", 400, y, 1, 58, &lfoComps);
-        knob ([&lf] { return &lf.attack; }, "ATTAQUE", 458, y, 1, 58, &lfoComps);
-        knob ([&lf] { return &lf.hold; }, "TENUE", 516, y, 1, 58, &lfoComps);
-        knob ([&lf] { return &lf.decay; }, "DECAY", 574, y, 1, 58, &lfoComps);
-        knob ([&lf] { return &lf.sustain; }, "MAINTIEN", 632, y, 1, 58, &lfoComps);
-        knob ([&lf] { return &lf.release; }, "RELACHE", 690, y, 1, 58, &lfoComps);
-        for (int l = 0; l < 12; ++l)
-            lfoBtn[l]->setToggleState (l == lfoIndex, juce::dontSendNotification);
-        for (auto* c : lfoComps) c->setVisible (page == 0);
-    }
-
-    void buildFx()
-    {
-        clearGroup (fxComps);
-        const int slot = fxSlots[fxSlot];
-        auto& fx = proc.patch().fx[slot];
-        fxTypeShown = fx.type.val.i;
-        combo ([&fx] { return &fx.type; }, 1074, 560, 190, [] (int t) { return t != fxt_vocoder && t != fxt_audio_input; }, &fxComps);
-        int i = 0;
-        for (int k = 0; k < n_fx_params && i < 14; ++k)
-        {
-            auto* p = &fx.p[k];
-            if (p->ctrltype == ct_none) continue;
-            if (p->is_discrete_selection())
-                combo ([&fx, k] { return &fx.p[k]; }, 782 + (i % 7) * 69, 590 + (i / 7) * 82, 66, {}, &fxComps);
-            else
-                knob ([&fx, k] { return &fx.p[k]; }, frName (p->get_name()), 782 + (i % 7) * 69, 588 + (i / 7) * 82, 5, 66, &fxComps);
-            ++i;
-        }
-        for (int f = 0; f < 4; ++f)
-            fxBtn[f]->setToggleState (f == fxSlot, juce::dontSendNotification);
-        for (auto* c : fxComps) c->setVisible (page == 0);
-    }
-
-    void setPage (int p)
-    {
-        page = p;
-        for (auto* c : modPage) c->setVisible (p == 0);
-        for (auto* c : lfoComps) c->setVisible (p == 0);
-        for (auto* c : fxComps) c->setVisible (p == 0);
-        for (auto* c : seqPage) c->setVisible (p == 1);
-        for (int i = 0; i < 2; ++i) pageBtn[i]->setToggleState (i == p, juce::dontSendNotification);
+        juce::ignoreUnused (role);
         repaint();
     }
 
     //==========================================================================
     void refreshAll()
     {
-        for (int o = 0; o < 3; ++o)
-            if (sc().osc[o].type.val.i != oscTypeShown[o]) buildOsc (o);
-        if (proc.patch().fx[fxSlots[fxSlot]].type.val.i != fxTypeShown) buildFx();
-        if (sc().lfo[lfoIndex].shape.val.i != lfoShapeShown) buildLfo();
-        for (auto* k : knobs) k->refresh();
-        for (auto* c : combos) c->refresh();
-        presetBtn->setButtonText (proc.getPresetDisplayName());
+        auto& s = sc();
+        bool rebuild = proc.uiRevision.load() != builtRev && family != famBank && family != famMine;
+        if (family == famOsc && s.osc[tab[famOsc]].type.val.i != shownOscType) rebuild = true;
+        if (family == famFx && proc.patch().fx[fxSlots[tab[famFx]]].type.val.i != shownFxType) rebuild = true;
+        if (family == famFilter && s.filterunit[tab[famFilter]].type.val.i != shownFilterType) rebuild = true;
+        if (rebuild) rebuildPage();
+        if ((family == famBank || family == famMine) && proc.uiRevision.load() != builtRev && browser != nullptr)
+        {
+            builtRev = proc.uiRevision.load();
+            browser->selectCurrent();
+        }
+
+        for (auto* k : pageKnobs) k->refresh();
+        for (auto* c : pageCombos) c->refresh();
+        for (auto* k : fixedKnobs) k->refresh();
+        for (auto* m : macroKnobs) m->refresh();
+        for (auto* sc2 : screens) sc2->tick();
+        headScope->tick();
+
+        // nom du preset dans la liste d'en-tête
+        if (proc.getFactoryIndex() != lastPresetIdx || proc.getPresetDisplayName() != lastPresetName)
+        {
+            lastPresetIdx = proc.getFactoryIndex();
+            lastPresetName = proc.getPresetDisplayName();
+            if (lastPresetIdx >= 0) presetBox.setSelectedId (1 + lastPresetIdx, juce::dontSendNotification);
+            else presetBox.setText (lastPresetName, juce::dontSendNotification);
+        }
+
+        // séquenceur
+        const bool on = proc.seq.on.load();
+        seqOnBtn.setButtonText (on ? "SEQUENCEUR ON" : "SEQUENCEUR OFF");
+        seqOnBtn.setToggleState (on, juce::dontSendNotification);
+        recBtn.setToggleState (proc.seq.rec.load(), juce::dontSendNotification);
+        barsBox.setSelectedId (proc.seq.bars.load(), juce::dontSendNotification);
+        rateBox.setSelectedId (proc.seq.rate.load() + 1, juce::dontSendNotification);
+        if (! gateSlider.isMouseButtonDown()) gateSlider.setValue (proc.seq.gate.load() * 100.0, juce::dontSendNotification);
+        if (! tempoSlider.isMouseButtonDown()) tempoSlider.setValue (proc.seq.tempo.load(), juce::dontSendNotification);
+        const int pat = proc.seq.data.currentPattern();
+        for (int p = 0; p < 8; ++p) patBtn[p].setToggleState (p == pat, juce::dontSendNotification);
         if (stepGrid) stepGrid->refresh();
+
+        // vumètre
+        const float pk = proc.outPeak.exchange (0.0f);
+        const float nv = juce::jmax (pk, peakShown * 0.85f);
+        if (std::abs (nv - peakShown) > 0.003f) { peakShown = nv; repaint (outPanel); }
     }
 
     void timerTick()
     {
-        if (proc.uiRevision.load() != lastRev)
-        {
-            lastRev = proc.uiRevision.load();
-            for (auto* c : combos) c->fill();         // les noms de réglages peuvent changer avec le son
-        }
         refreshAll();
         if (flash.isNotEmpty() && juce::Time::getMillisecondCounterHiRes() * 0.001 > flashUntil) { flash.clear(); repaint(); }
         switch (proc.navAction.exchange (0))
@@ -670,9 +1172,56 @@ struct MS2Editor::Content : public juce::Component, public juce::DragAndDropCont
         }
     }
 
+    void toggleKeyboard()
+    {
+        keyboard->setVisible (! keyboard->isVisible());
+        stepGrid->setVisible (! keyboard->isVisible());
+        keysBtn.setToggleState (keyboard->isVisible(), juce::dontSendNotification);
+        if (keyboard->isVisible()) keyboard->grabKeyboardFocus();
+    }
+
     //==========================================================================
     // Presets
     //==========================================================================
+    void fillPresetBox()
+    {
+        presetBox.clear (juce::dontSendNotification);
+        for (int i = 0; i < MS2Processor::getNumFactoryPresets(); ++i)
+            presetBox.addItem (MS2Processor::getFactoryPresetName (i), 1 + i);
+        const auto& lib = MS2Processor::library();
+        const int nf = MS2Processor::getNumFactoryPresets();
+        juce::String fam;
+        for (size_t i = 0; i < lib.size(); ++i)
+        {
+            if (lib[i].family != fam)
+            {
+                fam = lib[i].family;
+                presetBox.addSectionHeading (fam);
+            }
+            presetBox.addItem (lib[i].name, 1 + nf + (int) i);
+        }
+        const auto mine = proc.getPresetNames();
+        if (! mine.isEmpty())
+        {
+            presetBox.addSectionHeading ("MES PRESETS");
+            for (int i = 0; i < mine.size(); ++i)
+                presetBox.addItem (mine[i], 50001 + i);
+        }
+        lastPresetIdx = -99;
+    }
+    void presetBoxChanged()
+    {
+        const int id = presetBox.getSelectedId();
+        if (id <= 0) return;
+        if (id > 50000)
+        {
+            const auto mine = proc.getPresetNames();
+            if (juce::isPositiveAndBelow (id - 50001, mine.size()) && ! proc.loadPreset (mine[id - 50001]))
+                showFlash ("PRESET ILLISIBLE");
+            return;
+        }
+        proc.loadAnyPreset (id - 1);
+    }
     void stepPreset (int d)
     {
         const int n = proc.getNumAllPresets();
@@ -690,59 +1239,6 @@ struct MS2Editor::Content : public juce::Component, public juce::DragAndDropCont
         flashUntil = juce::Time::getMillisecondCounterHiRes() * 0.001 + 2.0;
         repaint();
     }
-    void presetMenu()
-    {
-        juce::PopupMenu menu;
-        juce::PopupMenu mine;
-        const auto names = proc.getPresetNames();
-        for (int i = 0; i < names.size(); ++i)
-            mine.addItem (20001 + i, names[i], true, proc.getFactoryIndex() < 0 && names[i] == proc.getPresetDisplayName());
-        if (names.isEmpty()) mine.addItem (19999, "(aucun pour l'instant)", false);
-        mine.addSeparator();
-        mine.addItem (19001, "Enregistrer le son actuel...");
-        mine.addItem (19002, "Ouvrir le dossier des presets");
-        menu.addSubMenu ("MES PRESETS", mine);
-        menu.addSeparator();
-        // Init, puis les familles de sons Surge directement (famille > sons)
-        for (int i = 0; i < MS2Processor::getNumFactoryPresets(); ++i)
-            menu.addItem (1 + i, MS2Processor::getFactoryPresetName (i), true, i == proc.getFactoryIndex());
-        menu.addSeparator();
-        {
-            const auto& lib = MS2Processor::library();
-            const int nf = MS2Processor::getNumFactoryPresets();
-            if (lib.empty())
-                menu.addItem (19998, "(presets Surge introuvables)", false);
-            size_t i = 0;
-            while (i < lib.size())
-            {
-                const auto fam = lib[i].family;
-                juce::PopupMenu famMenu;
-                int c = 0;
-                while (i < lib.size() && lib[i].family == fam)
-                {
-                    famMenu.addItem (100000 + (int) i, lib[i].name + "   - " + lib[i].author, true, proc.getFactoryIndex() == nf + (int) i);
-                    ++i; ++c;
-                }
-                menu.addSubMenu (fam + "  (" + juce::String (c) + ")", famMenu);
-            }
-        }
-        juce::Component::SafePointer<Content> safe (this);
-        menu.showMenuAsync (juce::PopupMenu::Options(), [safe] (int r)
-        {
-            if (safe == nullptr || r <= 0) return;
-            if (r >= 100000) { safe->proc.loadLibraryPreset (r - 100000); return; }
-            if (r == 19001) { safe->saveDialog(); return; }
-            if (r == 19002) { auto d = MS2Processor::getPresetDirectory(); d.createDirectory(); d.startAsProcess(); return; }
-            if (r > 20000)
-            {
-                const auto names = safe->proc.getPresetNames();
-                if (juce::isPositiveAndBelow (r - 20001, names.size()) && ! safe->proc.loadPreset (names[r - 20001]))
-                    safe->showFlash ("PRESET ILLISIBLE");
-                return;
-            }
-            safe->proc.loadFactoryPreset (r - 1);
-        });
-    }
     void saveDialog()
     {
         auto* w = new juce::AlertWindow ("Enregistrer le son", "Nom du preset :", juce::MessageBoxIconType::NoIcon);
@@ -753,60 +1249,103 @@ struct MS2Editor::Content : public juce::Component, public juce::DragAndDropCont
         w->enterModalState (true, juce::ModalCallbackFunction::create ([safe, w] (int r)
         {
             if (safe != nullptr && r == 1)
+            {
                 safe->showFlash (safe->proc.savePreset (w->getTextEditorContents ("name")) ? "PRESET ENREGISTRE" : "ENREGISTREMENT IMPOSSIBLE");
+                safe->fillPresetBox();
+                if (safe->browser != nullptr) safe->browser->rebuild();
+            }
         }), true);
     }
 
     //==========================================================================
+    void drawLogo (juce::Graphics& g)
+    {
+        const float cx = 32.0f, cy = 27.0f, rad = 19.0f;
+        juce::Path hex;
+        for (int k = 0; k < 6; ++k)
+        {
+            const float a = juce::MathConstants<float>::pi / 6.0f + (float) k * juce::MathConstants<float>::pi / 3.0f;
+            const float x = cx + std::cos (a) * rad, y = cy + std::sin (a) * rad;
+            if (k == 0) hex.startNewSubPath (x, y); else hex.lineTo (x, y);
+        }
+        hex.closeSubPath();
+        g.setColour (Pal::cyan.withAlpha (0.12f));
+        g.fillPath (hex);
+        g.setColour (Pal::cyan.withAlpha (0.3f));
+        g.strokePath (hex, juce::PathStrokeType (4.0f));
+        g.setColour (Pal::cyan);
+        g.strokePath (hex, juce::PathStrokeType (1.6f));
+        juce::Path chev;
+        chev.startNewSubPath (cx - rad * 0.32f, cy - rad * 0.38f);
+        chev.lineTo (cx + rad * 0.28f, cy);
+        chev.lineTo (cx - rad * 0.32f, cy + rad * 0.38f);
+        g.setColour (Pal::cyan.brighter (0.4f));
+        g.strokePath (chev, juce::PathStrokeType (2.2f));
+        g.setColour (Pal::text);
+        g.setFont (Pal::mono (20.0f, true));
+        g.drawText ("MODULE-SXT", 60, 6, 150, 26, juce::Justification::centredLeft, false);
+        g.setColour (Pal::dim);
+        g.setFont (Pal::mono (8.5f));
+        g.drawText (juce::String ("ANKS LABS  ") + MS2_VERSION_TEXT, 60, 30, 150, 14, juce::Justification::centredLeft, false);
+    }
+
     void paint (juce::Graphics& g) override
     {
         g.fillAll (Pal::bg);
-        g.setColour (Pal::text);
-        g.setFont (Pal::mono (18.0f, true));
-        g.drawText ("MODULE-SXT", 14, 8, 118, 30, juce::Justification::centredLeft);
-        g.setFont (Pal::mono (9.5f));
+        g.setColour (Pal::grid.withAlpha (0.16f));
+        for (int x = 0; x < getWidth(); x += 24) g.drawVerticalLine (x, 0.0f, (float) getHeight());
+        for (int y = 0; y < getHeight(); y += 24) g.drawHorizontalLine (y, 0.0f, (float) getWidth());
+
+        g.setColour (Pal::panel);
+        g.fillRect (0, 0, getWidth(), 54);
+        g.setColour (Pal::cyan.withAlpha (0.5f));
+        g.fillRect (0, 54, getWidth(), 2);
+        drawLogo (g);
+
+        drawPanel (g, famPanel, "FAMILLES", Pal::cyan);
+        const auto col = Pal::role (familyRoles[family]);
+        if (titleWide.isNotEmpty())
+            drawPanel (g, wide, titleWide, col);
+        else
+        {
+            drawPanel (g, screenA, titleA, col);
+            drawPanel (g, screenB, titleB, Pal::role ((familyRoles[family] + 1) % 6));
+        }
+        drawPanel (g, macroPanel, "MACROS", Pal::violet, "sources : MACRO 1..6");
+        drawPanel (g, outPanel, "SORTIE", Pal::cyan);
+        drawPanel (g, seqPanel, "SEQUENCEUR", Pal::teal, proc.seq.on.load() ? "EN LECTURE" : "");
+
+        // vumètre de sortie
+        {
+            const int segs = 16;
+            const float db = juce::Decibels::gainToDecibels (peakShown, -60.0f);
+            const float lvl = juce::jlimit (0.0f, 1.0f, (db + 60.0f) / 66.0f);
+            for (int i = 0; i < segs; ++i)
+            {
+                const bool lit = (float) i / segs < lvl;
+                const auto c = i >= segs - 2 ? juce::Colours::red.withAlpha (0.9f) : i >= segs - 5 ? Pal::violet : Pal::cyan;
+                g.setColour (lit ? c : Pal::line.withAlpha (0.6f));
+                g.fillRect (1204, 452 - i * 9, 52, 7);
+            }
+        }
+        // libellés du séquenceur
         g.setColour (Pal::dim);
-        g.drawText ("ANKS Labs - moteur Surge XT", 134, 10, 164, 14, juce::Justification::centredLeft);
-        g.drawText (MS2_VERSION_TEXT, 134, 24, 164, 14, juce::Justification::centredLeft);
-        for (auto& p : panels)
-        {
-            if (page == 1 && (p.r.getY() >= 530)) continue;
-            auto r = p.r.toFloat();
-            g.setColour (Pal::panel);
-            g.fillRoundedRectangle (r, 6.0f);
-            g.setColour (Pal::role (p.role).withAlpha (0.55f));
-            g.drawRoundedRectangle (r, 6.0f, 1.0f);
-            g.setColour (Pal::role (p.role));
-            g.setFont (Pal::mono (11.0f, true));
-            g.drawText (p.title, p.r.getX() + 10, p.r.getY() + 4, p.r.getWidth() - 20, 16, juce::Justification::centredLeft);
-        }
-        if (page == 1)
-        {
-            juce::Rectangle<float> r (8, 534, 1264, 228);
-            g.setColour (Pal::panel);
-            g.fillRoundedRectangle (r, 6.0f);
-            g.setColour (Pal::role (5).withAlpha (0.55f));
-            g.drawRoundedRectangle (r, 6.0f, 1.0f);
-            g.setColour (Pal::text);
-            g.setFont (Pal::mono (10.5f, true));
-            g.drawText ("SEQUENCEUR  " + juce::String (proc.seq.on.load() ? "EN LECTURE" : "ARRETE") + "   GATE " + juce::String (juce::roundToInt (proc.seq.gate.load() * 100)) + " %"
-                        + "   TEMPO LIBRE " + juce::String (juce::roundToInt (proc.seq.tempo.load())) + "   (la voie MOD pilote la source SEQ MOD)",
-                        1030, 680, 240, 60, juce::Justification::topLeft);
-        }
-        if (page == 0)
-        {
-            g.setColour (Pal::dim);
-            g.setFont (Pal::mono (9.0f));
-            g.drawText ("Potard : glisser = valeur, Maj = fin, double-clic = defaut, clic droit = modulations.  Source armee : glisser = quantite.",
-                        16, 690, 744, 14, juce::Justification::centredLeft);
-            g.drawText ("Formes MSEG et FORMULA : se reglent dans la forme choisie ; editeur detaille dans une prochaine version.",
-                        16, 674, 744, 14, juce::Justification::centredLeft);
-        }
+        g.setFont (Pal::mono (10.0f, true));
+        g.drawText ("GATE", 18, 600, 46, 22, juce::Justification::centredLeft);
+        g.drawText ("TEMPO", 18, 626, 46, 22, juce::Justification::centredLeft);
+        g.setColour (Pal::text);
+        g.setFont (Pal::mono (10.0f));
+        g.drawText (juce::String (juce::roundToInt (proc.seq.gate.load() * 100)) + "%", 136, 600, 40, 22, juce::Justification::centredRight);
+        g.drawText (juce::String (juce::roundToInt (proc.seq.tempo.load())), 136, 626, 40, 22, juce::Justification::centredRight);
+        g.setColour (Pal::dim);
+        g.drawText ("MOTIF", 770, 490, 46, 20, juce::Justification::centredRight);
+        g.drawText ("voie MOD -> source SEQ MOD", 184, 490, 300, 20, juce::Justification::centredLeft);
+
         if (flash.isNotEmpty())
         {
-            g.setColour (Pal::role (0));
+            g.setColour (Pal::cyan);
             g.setFont (Pal::mono (11.0f, true));
-            g.drawText (flash, 300, 38, 368, 14, juce::Justification::centred);
+            g.drawText (flash, 244, 41, 266, 13, juce::Justification::centred);
         }
     }
 };
@@ -822,7 +1361,19 @@ MS2Editor::MS2Editor (MS2Processor& p) : juce::AudioProcessorEditor (p), proc (p
     content = std::make_unique<Content> (p);
     addAndMakeVisible (*content);
     content->setBounds (0, 0, baseW, baseH);
-    setScale (1.0f);
+
+    // taille de départ : la fenêtre tient dans l'écran (barre de titre et barre des tâches comprises)
+    float s = 1.0f;
+    if (auto* d = juce::Desktop::getInstance().getDisplays().getPrimaryDisplay())
+    {
+        const auto area = d->userArea;
+        s = juce::jmin (1.0f, (float) (area.getWidth() - 40) / (float) baseW, (float) (area.getHeight() - 90) / (float) baseH);
+        s = juce::jmax (0.5f, s);
+    }
+    setResizable (true, true);
+    setResizeLimits (baseW / 2, baseH / 2, baseW * 2, baseH * 2);
+    if (auto* c = getConstrainer()) c->setFixedAspectRatio ((double) baseW / (double) baseH);
+    setScale (s);
     startTimerHz (30);
 }
 
@@ -834,17 +1385,20 @@ MS2Editor::~MS2Editor()
 
 void MS2Editor::setScale (float s)
 {
-    scale = s;
-    content->setTransform (juce::AffineTransform::scale (s));
     setSize (juce::roundToInt (baseW * s), juce::roundToInt (baseH * s));
 }
 
-void MS2Editor::showPageForSnapshot (int page)
+void MS2Editor::showPageForSnapshot (int family)
 {
-    content->setPage (page);
+    content->setFamily (family);
     content->refreshAll();
 }
 
 void MS2Editor::paint (juce::Graphics& g) { g.fillAll (Pal::bg); }
-void MS2Editor::resized() {}
+void MS2Editor::resized()
+{
+    if (content == nullptr) return;
+    const float s = juce::jmin ((float) getWidth() / (float) baseW, (float) getHeight() / (float) baseH);
+    content->setTransform (juce::AffineTransform::scale (s));
+}
 void MS2Editor::timerCallback() { content->timerTick(); }
