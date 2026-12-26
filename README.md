@@ -56,6 +56,7 @@ Tous les réglages du moteur sont automatisables dans Ableton.
 
 | Version | Contenu |
 |---|---|
+| **1.1.2** | **Oscillateurs 2 et 3** : ils étaient coupés dans le mixeur (réglage de départ de Surge). L'interrupteur **ACTIF / COUPE** est maintenant sur la page de chaque oscillateur, et toucher un niveau rallume la source coupée. L'Init a ses 3 oscillateurs actifs. |
 | **1.1.1** | **Corrections** : plus de plantage quand on change de son pendant que le séquenceur joue, et le séquenceur ne s'arrête plus. **Nouvelle interface** sur le modèle des machines ANKS Labs (familles, deux écrans, macros, sortie, séquenceur toujours visible), qui tient dans l'écran. **BANQUE** : familles, recherche, flèches pour écouter. |
 | **1.1.0** | **Moteur Surge seul** : l'oscillateur MS2 et tous les anciens sons MS sont retirés. **250 presets Surge** choisis (8 familles), rangés **dans le programme** : l'application autonome les a. |
 | **1.0.1** | Le synthé prend le nom du dépôt : **MODULE-SXT** (nom dans Ableton, fichiers, en-tête). |

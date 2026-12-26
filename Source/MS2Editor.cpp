@@ -3,6 +3,7 @@
  * GPL-3.0-or-later.
  */
 #include "MS2Editor.h"
+#include <tuple>
 
 namespace
 {
@@ -89,6 +90,26 @@ struct MS2Editor::Content : public juce::Component, public juce::DragAndDropCont
     explicit Content (MS2Processor& p) : proc (p), synth (*p.surge) { build(); }
 
     SurgeSceneStorage& sc() { return proc.scene (0); }
+
+    // les sources du mixeur et leur interrupteur de coupure
+    std::vector<std::tuple<Parameter*, Parameter*, const char*>> mixPairs()
+    {
+        auto& s = sc();
+        return { { &s.level_o1, &s.mute_o1, "OSC 1" }, { &s.level_o2, &s.mute_o2, "OSC 2" }, { &s.level_o3, &s.mute_o3, "OSC 3" },
+                 { &s.level_noise, &s.mute_noise, "BRUIT" }, { &s.level_ring_12, &s.mute_ring_12, "RING 1x2" },
+                 { &s.level_ring_23, &s.mute_ring_23, "RING 2x3" } };
+    }
+    juce::String muteName (Parameter* m)
+    {
+        for (auto& [lvl, mute, name] : mixPairs()) if (mute == m) return name;
+        return frName (m->get_name());
+    }
+    // toucher le niveau d'une source coupée la rallume (sinon on tourne le bouton pour rien)
+    void unmuteFor (Parameter* p)
+    {
+        for (auto& [lvl, mute, name] : mixPairs())
+            if (lvl == p && mute->val.b) proc.setParam01 (mute, 0.0f);
+    }
 
     //==========================================================================
     // Potard lié à un réglage du moteur : nom en haut, valeur en bas, anneau de modulation
@@ -190,6 +211,7 @@ struct MS2Editor::Content : public juce::Component, public juce::DragAndDropCont
         {
             if (! valid()) return;
             if (e.mods.isPopupMenu()) { menu(); return; }
+            owner.unmuteFor (param());
             dragging = true;
             dragStart = armedHere() ? owner.synth.getModDepth01 (param()->id, (modsources) owner.armed, 0, 0) : owner.proc.getParam01 (param());
             if (! armedHere()) owner.proc.beginGesture (param());
@@ -223,6 +245,7 @@ struct MS2Editor::Content : public juce::Component, public juce::DragAndDropCont
         void mouseWheelMove (const juce::MouseEvent& e, const juce::MouseWheelDetails& w) override
         {
             if (! valid()) return;
+            owner.unmuteFor (param());
             const float step = (e.mods.isShiftDown() ? 0.002f : 0.02f) * (w.deltaY > 0 ? 1.0f : -1.0f);
             owner.proc.setParam01 (param(), juce::jlimit (0.0f, 1.0f, owner.proc.getParam01 (param()) + step));
             refresh();
@@ -306,7 +329,13 @@ struct MS2Editor::Content : public juce::Component, public juce::DragAndDropCont
             auto* p = get();
             filling = true;
             clear (juce::dontSendNotification);
-            if (p != nullptr && p->valtype == vt_bool)
+            if (p != nullptr && p->valtype == vt_bool && p->ctrltype == ct_bool_mute)
+            {
+                const auto n = owner.muteName (p);
+                addItem (n + " : ACTIF", 1000);
+                addItem (n + " : COUPE", 1001);
+            }
+            else if (p != nullptr && p->valtype == vt_bool)
             {
                 addItem (frName (p->get_name()) + " : NON", 1000);
                 addItem (frName (p->get_name()) + " : OUI", 1001);
@@ -964,7 +993,9 @@ struct MS2Editor::Content : public juce::Component, public juce::DragAndDropCont
                 titleA = "OSC " + juce::String (o + 1) + "   //   " + typeName;
                 titleB = "OSC " + juce::String (o + 1) + "   //   HAUTEUR ET NIVEAU";
                 fillScreen (screenA, combos, keeps, knobs, o == 0 ? 0 : o == 1 ? 4 : 5, 0, "SORTIE   oscilloscope");
-                fillScreen (screenB, { [&osc] { return &osc.keytrack; }, [&osc] { return &osc.retrigger; } }, {}, rest, o == 0 ? 1 : o == 1 ? 3 : 0, 0, "SORTIE   oscilloscope");
+                Parameter* mt[3] = { &s.mute_o1, &s.mute_o2, &s.mute_o3 };
+                Parameter* mute = mt[o];
+                fillScreen (screenB, { [mute] { return mute; }, [&osc] { return &osc.keytrack; }, [&osc] { return &osc.retrigger; } }, {}, rest, o == 0 ? 1 : o == 1 ? 3 : 0, 0, "SORTIE   oscilloscope");
                 break;
             }
             case famMix:
@@ -973,7 +1004,7 @@ struct MS2Editor::Content : public juce::Component, public juce::DragAndDropCont
                 fillScreen (screenA, { [&s] { return &s.mute_o1; }, [&s] { return &s.mute_o2; }, [&s] { return &s.mute_o3; }, [&s] { return &s.mute_noise; } }, {},
                             { { [&s] { return &s.level_o1; }, "OSC 1" }, { [&s] { return &s.level_o2; }, "OSC 2" },
                               { [&s] { return &s.level_o3; }, "OSC 3" }, { [&s] { return &s.level_noise; }, "BRUIT" } }, 3, 0, "SORTIE   oscilloscope");
-                fillScreen (screenB, { [&s] { return &s.fm_switch; } }, {},
+                fillScreen (screenB, { [&s] { return &s.mute_ring_12; }, [&s] { return &s.mute_ring_23; }, [&s] { return &s.fm_switch; } }, {},
                             { { [&s] { return &s.level_ring_12; }, "RING 1x2" }, { [&s] { return &s.level_ring_23; }, "RING 2x3" },
                               { [&s] { return &s.fm_depth; }, "FM" }, { [&s] { return &s.noise_colour; }, "COULEUR" } }, 4, 0, "SORTIE   oscilloscope");
                 break;

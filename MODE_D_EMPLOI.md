@@ -48,6 +48,8 @@ L'entrée audio et l'oscillateur String de Surge (modélisation physique) ne son
 
 ## 4. Mixeur / FM
 
+Chaque source (OSC 1, 2, 3, BRUIT, RING) a un interrupteur **ACTIF / COUPE** : une source coupée ne fait aucun son, même avec son niveau à fond. Il est aussi en haut de la page de chaque oscillateur. **Toucher le niveau d'une source coupée la rallume.**
+
 - **OSC 1, OSC 2, OSC 3, BRUIT** : niveaux. **COULEUR** : couleur du bruit.
 - **RING 1x2, RING 2x3** : modulation en anneau entre oscillateurs.
 - **FM** et la liste à côté : qui module qui (2 > 1, 3 > 2 > 1, 2 et 3 > 1) et combien.

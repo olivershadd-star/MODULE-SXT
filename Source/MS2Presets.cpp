@@ -241,7 +241,7 @@ void MS2Builder::macroName (int m, const char* name)
 const std::vector<MS2Presets::Def>& MS2Presets::factory()
 {
     static const std::vector<Def> defs = {
-        { "Init", "INIT", [] (MS2Builder& b) { b.oscType (0, ot_classic); } },
+        { "Init", "INIT", [] (MS2Builder& b) { b.oscType (0, ot_classic); b.level (1, 0.001f); b.level (2, 0.001f); } },
     };
     return defs;
 }
