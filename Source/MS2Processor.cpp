@@ -71,6 +71,7 @@ void MS2MacroParam::setValue (float v)
 MS2Processor::MS2Processor()
     : juce::AudioProcessor (BusesProperties().withOutput ("Output", juce::AudioChannelSet::stereo(), true))
 {
+    formats.registerBasicFormats();
     surge = std::make_unique<SurgeSynthesizer> (this, SurgeStorage::skipPatchLoadDataPathSentinel);
     surge->setSamplerate (48000.0f);
     surge->time_data.tempo = 120.0;
@@ -204,6 +205,26 @@ void MS2Processor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuf
     }
     for (; it != midi.cend(); ++it)
         applyMidi ((*it).getMessage());
+
+    // bounce (le synthé seul, avec ses effets), COUPER SYNTHÉ, puis les pistes d'accompagnement
+    {
+        const double sr = getSampleRate();
+        if (synthCut.load() && loops.bState.load() != MS2Loops::idle && loops.bState.load() != MS2Loops::ready)
+        {
+            loops.abortReason = "le synthe est coupe";
+            loops.bState = MS2Loops::aborted;
+        }
+        loops.capture (outL, outR, n, seq.blockPpq, seq.blockBpm, sr, seq.blockPlaying);
+        const float target = synthCut.load() ? 0.0f : 1.0f;
+        const float fade = (float) (1.0 - std::exp (-1.0 / (0.005 * sr)));
+        for (int i = 0; i < n; ++i)
+        {
+            synthGain += (target - synthGain) * fade;
+            outL[i] *= synthGain;
+            if (outR != nullptr) outR[i] *= synthGain;
+        }
+        loops.render (outL, outR, n, seq.blockPpq, seq.blockBpm, sr, seq.blockPlaying);
+    }
 
     // oscilloscope et niveau de sortie pour l'interface
     {
@@ -460,7 +481,7 @@ void MS2Processor::loadAnyPreset (int g)
     else loadLibraryPreset (g - n);
 }
 
-juce::MemoryBlock MS2Processor::makeState()
+juce::MemoryBlock MS2Processor::makeState (bool full)
 {
     juce::XmlElement xml ("MS2");
     xml.setAttribute ("version", 1);
@@ -471,14 +492,33 @@ juce::MemoryBlock MS2Processor::makeState()
         auto raw = saveRaw (*surge);
         xml.createNewChildElement ("SURGE")->addTextElement (raw.toBase64Encoding());
     }
-    if (auto s = seq.toValueTree().createXml())
-        xml.addChildElement (s.release());
+    if (full)
+    {
+        if (auto s = seq.toValueTree().createXml())
+            xml.addChildElement (s.release());
+        auto* tr = xml.createNewChildElement ("TRACKS");
+        tr->setAttribute ("master", (double) loops.masterLevel.load());
+        tr->setAttribute ("cut", synthCut.load());
+        for (int i = 0; i < MS2Loops::numTracks; ++i)
+        {
+            const auto& t = loops.tracks[(size_t) i];
+            auto* e = tr->createNewChildElement ("T");
+            e->setAttribute ("i", i);
+            e->setAttribute ("file", t.has() ? t.file.getFullPathName() : juce::String());
+            e->setAttribute ("name", t.name);
+            e->setAttribute ("bars", t.bars);
+            e->setAttribute ("offset", t.offsetBeats);
+            e->setAttribute ("mute", t.mute);
+            e->setAttribute ("solo", t.solo);
+            e->setAttribute ("level", (double) t.level);
+        }
+    }
     juce::MemoryBlock out;
     copyXmlToBinary (xml, out);
     return out;
 }
 
-bool MS2Processor::applyState (const void* data, int size, bool keepName)
+bool MS2Processor::applyState (const void* data, int size, bool keepName, bool full)
 {
     auto xml = getXmlFromBinary (data, size);
     if (xml == nullptr)
@@ -492,10 +532,32 @@ bool MS2Processor::applyState (const void* data, int size, bool keepName)
             if (raw.fromBase64Encoding (s->getAllSubText()))
                 loadRawAsync (raw);
         }
-        if (auto* sq = xml->getChildByName ("SEQ"))
+        if (auto* sq = full ? xml->getChildByName ("SEQ") : nullptr)
         {
             const juce::ScopedLock sl (engineLock);
             seq.fromValueTree (juce::ValueTree::fromXml (*sq));
+        }
+        if (auto* tr = full ? xml->getChildByName ("TRACKS") : nullptr)
+        {
+            loops.masterLevel = (float) tr->getDoubleAttribute ("master", 0.8);
+            synthCut = tr->getBoolAttribute ("cut", false);
+            for (auto* e : tr->getChildIterator())
+            {
+                const int i = e->getIntAttribute ("i", -1);
+                if (! juce::isPositiveAndBelow (i, MS2Loops::numTracks)) continue;
+                const juce::File f (e->getStringAttribute ("file"));
+                if (f.existsAsFile()) loadTrackFile (i, f, false);
+                else clearTrack (i);
+                const juce::ScopedLock sl (engineLock);
+                auto& t = loops.tracks[(size_t) i];
+                if (e->getStringAttribute ("name").isNotEmpty()) t.name = e->getStringAttribute ("name");
+                t.bars = juce::jlimit (1, 16, e->getIntAttribute ("bars", t.bars));
+                t.offsetBeats = e->getDoubleAttribute ("offset", 0.0);
+                t.mute = e->getBoolAttribute ("mute");
+                t.solo = e->getBoolAttribute ("solo");
+                t.level = (float) e->getDoubleAttribute ("level", 0.8);
+            }
+            ++tracksRevision;
         }
         if (! keepName)
             setPresetName (xml->getStringAttribute ("name", "Projet"), xml->getIntAttribute ("factory", -1));
@@ -505,9 +567,142 @@ bool MS2Processor::applyState (const void* data, int size, bool keepName)
     return false;
 }
 
-void MS2Processor::getStateInformation (juce::MemoryBlock& dest) { dest = makeState(); }
+void MS2Processor::getStateInformation (juce::MemoryBlock& dest) { dest = makeState (true); }
 
-void MS2Processor::setStateInformation (const void* data, int size) { applyState (data, size, false); }
+void MS2Processor::setStateInformation (const void* data, int size) { applyState (data, size, false, true); }
+
+//==============================================================================
+// Pistes d'accompagnement et bounce
+//==============================================================================
+juce::File MS2Processor::getBounceDirectory()
+{
+    return getPresetDirectory().getParentDirectory().getChildFile ("Bounces");
+}
+
+bool MS2Processor::loadTrackFile (int i, const juce::File& f, bool estimateBars)
+{
+    if (! juce::isPositiveAndBelow (i, MS2Loops::numTracks)) return false;
+    std::unique_ptr<juce::AudioFormatReader> r (formats.createReaderFor (f));
+    if (r == nullptr || r->lengthInSamples < 16 || r->sampleRate < 8000.0) return false;
+    const auto len = (int) juce::jmin<juce::int64> (r->lengthInSamples, (juce::int64) (r->sampleRate * 60.0));
+    juce::AudioBuffer<float> buf (2, len);
+    r->read (&buf, 0, len, 0, true, true);
+    if (r->numChannels == 1) buf.copyFrom (1, 0, buf, 0, 0, len);
+    const int bars = MS2Loops::barsFor ((double) len / r->sampleRate, (double) seq.tempo.load());
+    {
+        const juce::ScopedLock sl (engineLock);
+        auto& t = loops.tracks[(size_t) i];
+        std::swap (t.audio, buf);
+        t.file = f;
+        t.name = f.getFileNameWithoutExtension();
+        if (estimateBars) { t.bars = bars; t.offsetBeats = 0.0; }
+    }
+    ++tracksRevision;
+    return true;
+}
+
+void MS2Processor::clearTrack (int i)
+{
+    if (! juce::isPositiveAndBelow (i, MS2Loops::numTracks)) return;
+    juce::AudioBuffer<float> old;
+    {
+        const juce::ScopedLock sl (engineLock);
+        auto& t = loops.tracks[(size_t) i];
+        std::swap (t.audio, old);
+        t.audio.setSize (2, 0);
+        t.name.clear();
+        t.file = juce::File();
+        t.offsetBeats = 0.0;
+        t.mute = t.solo = false;
+    }
+    ++tracksRevision;
+}
+
+juce::String MS2Processor::armBounce (int bars)
+{
+    if (loops.bState.load() == MS2Loops::armed || loops.bState.load() == MS2Loops::recording)
+    {
+        loops.bState = MS2Loops::idle;
+        loops.bTarget = -1;
+        return "Bounce annule";
+    }
+    if (synthCut.load()) return "Rallume le synthe avant le bounce";
+    int target = -1;
+    for (int i = 0; i < MS2Loops::numTracks && target < 0; ++i)
+        if (! loops.tracks[(size_t) i].has()) target = i;
+    if (target < 0) return "Les 8 pistes sont occupees : vide une piste avant le bounce";
+    bars = juce::jlimit (1, 16, bars);
+    const double bpm = seq.on.load() ? seq.blockBpm : (double) seq.tempo.load();
+    const int frames = (int) std::round (getSampleRate() * 240.0 * bars / juce::jmax (20.0, bpm));
+    juce::AudioBuffer<float> buf (2, frames);
+    buf.clear();
+    {
+        const juce::ScopedLock sl (engineLock);
+        std::swap (loops.bBuf, buf);
+        loops.bWritten = 0;
+        loops.bStartBeat = -1.0;
+        loops.bTempo = bpm;
+        loops.bBars = bars;
+        loops.bTarget = target;
+        loops.bProgress = 0.0f;
+        loops.bState = MS2Loops::armed;
+    }
+    return "Bounce arme -> piste " + juce::String (target + 1) + (seq.on.load() ? " (mesure suivante)" : " : appuie sur PLAY");
+}
+
+juce::String MS2Processor::pollBounce()
+{
+    const int st = loops.bState.load();
+    if (st == MS2Loops::aborted)
+    {
+        loops.bState = MS2Loops::idle;
+        loops.bTarget = -1;
+        return "Bounce abandonne : " + loops.abortReason;
+    }
+    if (st != MS2Loops::ready) return {};
+    const int target = loops.bTarget.load();
+    const int bars = loops.bBars.load();
+    juce::AudioBuffer<float> captured;
+    double start = 0.0;
+    {
+        const juce::ScopedLock sl (engineLock);
+        std::swap (captured, loops.bBuf);
+        start = loops.bStartBeat;
+        loops.bState = MS2Loops::idle;
+        loops.bTarget = -1;
+    }
+    if (! juce::isPositiveAndBelow (target, MS2Loops::numTracks)) return {};
+
+    // le bounce est aussi enregistré en WAV (Documents\ANKS Labs\MODULE-SXT\Bounces) : il rejoint ta banque de sons
+    auto dir = getBounceDirectory();
+    dir.createDirectory();
+    const auto base = juce::File::createLegalFileName (getPresetDisplayName().upToFirstOccurrenceOf (" *", false, false).trim()
+                                                       + " - " + juce::String (bars) + " mes - " + juce::String (juce::roundToInt (loops.bTempo)) + " bpm");
+    auto f = dir.getNonexistentChildFile (base, ".wav", false);
+    {
+        juce::WavAudioFormat wav;
+        if (auto os = f.createOutputStream())
+            if (auto* w = wav.createWriterFor (os.get(), getSampleRate(), 2, 24, {}, 0))
+            {
+                os.release();
+                std::unique_ptr<juce::AudioFormatWriter> writer (w);
+                writer->writeFromAudioSampleBuffer (captured, 0, captured.getNumSamples());
+            }
+    }
+    {
+        const juce::ScopedLock sl (engineLock);
+        auto& t = loops.tracks[(size_t) target];
+        std::swap (t.audio, captured);
+        t.bars = bars;
+        t.offsetBeats = std::fmod (start, 4.0 * bars);
+        t.name = "BOUNCE  " + getPresetDisplayName().upToFirstOccurrenceOf (" *", false, false);
+        t.file = f;
+        t.mute = t.solo = false;
+        t.level = 0.8f;
+    }
+    ++tracksRevision;
+    return "Bounce termine -> piste " + juce::String (target + 1) + " (WAV dans Bounces)";
+}
 
 juce::File MS2Processor::getPresetDirectory()
 {
@@ -531,7 +726,7 @@ bool MS2Processor::savePreset (const juce::String& name)
     auto dir = getPresetDirectory();
     dir.createDirectory();
     setPresetName (legal, -1);
-    const auto state = makeState();
+    const auto state = makeState (false);
     return dir.getChildFile (legal + ".ms2preset").replaceWithData (state.getData(), state.getSize());
 }
 
@@ -541,7 +736,7 @@ bool MS2Processor::loadPreset (const juce::String& name)
     if (! f.existsAsFile())
         return false;
     juce::MemoryBlock mb;
-    if (! f.loadFileAsData (mb) || ! applyState (mb.getData(), (int) mb.getSize(), true))
+    if (! f.loadFileAsData (mb) || ! applyState (mb.getData(), (int) mb.getSize(), true, false))
         return false;
     setPresetName (name, -1);
     return true;

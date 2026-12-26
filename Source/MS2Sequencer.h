@@ -1,5 +1,6 @@
 #pragma once
-// MS2 (ANKS Labs) : séquenceur par pas de MS2 (16 à 64 pas, 8 motifs, voies note / vélocité / durée / probabilité / glisse / MOD).
+// MODULE-SXT (ANKS Labs) : séquenceur par pas (16 à 64 pas, 8 motifs ; par pas : note, vélocité, durée, probabilité, glisse,
+// MOD, décalage, répétition, condition ; swing).
 // Il génère des notes MIDI envoyées au moteur ; la voie MOD pilote la macro 8 du moteur. GPL-3.0-or-later.
 #include <juce_audio_basics/juce_audio_basics.h>
 #include <juce_audio_processors/juce_audio_processors.h>
@@ -15,9 +16,11 @@ struct StepSequencerData
     static constexpr int numPatterns = 8;
 
     // voies par pas : on, note, vel (1-127), len (5-100 % de la duree), prob (0-100 %), slide (0/1), mod (0-100 -> source SEQ)
-    enum Lane { laneNote = 0, laneVel, laneLen, laneProb, laneSlide, laneMod, numLanes };
+    enum Lane { laneNote = 0, laneVel, laneLen, laneProb, laneSlide, laneMod, laneShift, laneRetrig, laneCond, numLanes };
+    static juce::String condName (int c);       // conditions : TOUJOURS, 1:2, 2:2, 1:3 ... 1ER, PAS 1ER
+    static constexpr int numConds = 12;
 
-    struct PatData { std::array<int, maxSteps> on {}, note {}, vel {}, len {}, prob {}, slide {}, mod {}; };
+    struct PatData { std::array<int, maxSteps> on {}, note {}, vel {}, len {}, prob {}, slide {}, mod {}, shift {}, retrig {}, cond {}; };
 
     StepSequencerData();
 
@@ -38,7 +41,7 @@ struct StepSequencerData
 
     std::array<std::atomic<bool>, maxSteps> on;
     std::array<std::atomic<int>, maxSteps> note;
-    std::array<std::atomic<int>, maxSteps> vel, len, prob, slide, mod;
+    std::array<std::atomic<int>, maxSteps> vel, len, prob, slide, mod, shift, retrig, cond;
     std::atomic<int> revision { 0 };          // incrémenté à chaque modification (pour rafraîchir l'écran)
     std::atomic<int> cur { 0 };
     mutable std::array<PatData, numPatterns> stored;
@@ -52,13 +55,17 @@ public:
     // réglages du séquenceur (enregistrés avec le son)
     std::atomic<bool> on { false }, rec { false };
     std::atomic<int> bars { 1 }, rate { 1 };          // 1..4 mesures ; 0 = 1/8, 1 = 1/16, 2 = 1/32
-    std::atomic<float> gate { 0.5f }, tempo { 120.0f };
+    std::atomic<float> gate { 0.5f }, tempo { 120.0f }, swing { 50.0f };   // swing : 50 % = droit, 75 % = très chaloupé
 
     std::atomic<int> currentStep { -1 };
     std::atomic<float> mod { 0.0f };                   // valeur de la voie MOD au pas courant (0..1)
 
     void generate (juce::MidiBuffer& midi, int numSamples, double sampleRate, juce::AudioPlayHead* playHead);
     void reset() { seqNote = -1; seqWasOn = false; currentStep = -1; }
+
+    // position du bloc audio en cours (pour les boucles et le bounce) : lue par le processeur juste après generate()
+    double blockPpq = 0.0, blockBpm = 120.0;
+    bool blockPlaying = false;
 
     juce::ValueTree toValueTree() const;
     void fromValueTree (const juce::ValueTree&);
@@ -68,5 +75,7 @@ private:
     juce::int64 seqNoteOffAbs = 0, sampleClock = 0;
     double freeBeat = 0.0;
     bool seqWasOn = false;
+    juce::int64 startCycle = 0;
+    juce::uint32 seed = 1;
     juce::Random seqRng;
 };

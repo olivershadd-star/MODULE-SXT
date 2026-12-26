@@ -10,7 +10,7 @@ if(NOT CMAKE_BUILD_TYPE)
   set(CMAKE_BUILD_TYPE "Release" CACHE STRING "" FORCE)
 endif()
 
-project(MS2 VERSION 1.1.2 LANGUAGES C CXX ASM)
+project(MS2 VERSION 1.2.0 LANGUAGES C CXX ASM)
 
 set(MS2_BUILD 0 CACHE STRING "Numéro de build")
 
@@ -72,6 +72,7 @@ target_sources(MS2 PRIVATE
   Source/MS2Look.cpp
   Source/MS2Presets.cpp
   Source/MS2Sequencer.cpp
+  Source/MS2Loops.cpp
   Source/MS2Resource.cpp)
 
 
@@ -98,6 +99,7 @@ target_sources(MS2Tool PRIVATE
   Source/MS2Look.cpp
   Source/MS2Presets.cpp
   Source/MS2Sequencer.cpp
+  Source/MS2Loops.cpp
   Source/MS2Resource.cpp)
 target_compile_definitions(MS2Tool PRIVATE
   MS2_VERSION_TEXT="outil"

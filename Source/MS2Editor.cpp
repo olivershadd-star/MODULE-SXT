@@ -703,174 +703,395 @@ struct MS2Editor::Content : public juce::Component, public juce::DragAndDropCont
         bool picking = false;
     };
 
+
+    //==========================================================================
+    // Réglette plate : une barre qui se remplit, le texte au milieu
+    //==========================================================================
+    struct BarSlider : public juce::Slider
+    {
+        BarSlider()
+        {
+            setSliderStyle (juce::Slider::LinearHorizontal);
+            setTextBoxStyle (juce::Slider::NoTextBox, false, 0, 0);
+            setMouseDragSensitivity (300);
+        }
+        juce::Colour accent = Pal::teal;
+        void paint (juce::Graphics& g) override
+        {
+            const auto r = getLocalBounds().toFloat();
+            g.setColour (Pal::bg);
+            g.fillRect (r);
+            const float p = (float) valueToProportionOfLength (getValue());
+            g.setColour (accent.withAlpha (isEnabled() ? 0.32f : 0.1f));
+            g.fillRect (r.withWidth (r.getWidth() * p));
+            g.setColour (accent.withAlpha (isEnabled() ? 1.0f : 0.3f));
+            g.fillRect (r.getX() + juce::jmax (0.0f, r.getWidth() * p - 2.0f), r.getY(), 2.0f, r.getHeight());
+            g.setColour (Pal::line);
+            g.drawRect (r, 1.0f);
+            g.setColour (isEnabled() ? Pal::text : Pal::dim);
+            g.setFont (Pal::mono (10.5f, true));
+            g.drawFittedText (getTextFromValue (getValue()), getLocalBounds().reduced (4, 0), juce::Justification::centred, 1, 0.7f);
+        }
+    };
+
+    //==========================================================================
+    // Une piste d'accompagnement : nom (clic = charger un WAV), longueur, M, S, niveau, X
+    //==========================================================================
+    struct TrackRow : public juce::Component
+    {
+        TrackRow (Content& c, int i) : owner (c), index (i)
+        {
+            addAndMakeVisible (name);
+            name.onClick = [this] { nameClicked(); };
+            addAndMakeVisible (bars);
+            for (int b : { 1, 2, 4, 8, 16 }) bars.addItem (juce::String (b) + " m", b);
+            bars.onChange = [this]
+            {
+                const juce::ScopedLock sl (owner.proc.engineLock);
+                track().bars = juce::jmax (1, bars.getSelectedId());
+            };
+            for (auto* b : { &mute, &solo })
+            {
+                addAndMakeVisible (*b);
+                b->setClickingTogglesState (true);
+            }
+            mute.onClick = [this] { track().mute = mute.getToggleState(); };
+            solo.onClick = [this] { track().solo = solo.getToggleState(); };
+            addAndMakeVisible (clear);
+            clear.onClick = [this] { owner.proc.clearTrack (index); };
+            addAndMakeVisible (level);
+            level.setRange (0.0, 1.0);
+            level.accent = Pal::role (i % 6);
+            level.textFromValueFunction = [] (double v) { return juce::String (juce::roundToInt (juce::Decibels::gainToDecibels ((float) (v / 0.8) * (float) (v / 0.8), -60.0f))) + " dB"; };
+            level.setDoubleClickReturnValue (true, 0.8);
+            level.onValueChange = [this] { track().level = (float) level.getValue(); };
+        }
+        LoopTrack& track() { return owner.proc.loops.tracks[(size_t) index]; }
+        void resized() override
+        {
+            int x = 20;
+            name.setBounds (x, 3, 112, getHeight() - 6); x += 114;
+            bars.setBounds (x, 3, 52, getHeight() - 6); x += 54;
+            mute.setBounds (x, 3, 22, getHeight() - 6); x += 23;
+            solo.setBounds (x, 3, 22, getHeight() - 6); x += 24;
+            level.setBounds (x, 3, getWidth() - x - 22, getHeight() - 6);
+            clear.setBounds (getWidth() - 20, 3, 20, getHeight() - 6);
+        }
+        void refresh()
+        {
+            auto& t = track();
+            const bool has = t.has();
+            const bool reserved = owner.proc.loops.bTarget.load() == index;
+            name.setButtonText (reserved ? "BOUNCE..." : has ? t.name : "vide - charger");
+            name.setColour (juce::TextButton::textColourOffId, has ? Pal::text : Pal::dim);
+            bars.setSelectedId (t.bars, juce::dontSendNotification);
+            mute.setToggleState (t.mute, juce::dontSendNotification);
+            solo.setToggleState (t.solo, juce::dontSendNotification);
+            if (! level.isMouseButtonDown()) level.setValue (t.level, juce::dontSendNotification);
+            for (auto* c : std::initializer_list<juce::Component*> { &bars, &mute, &solo, &level, &clear }) c->setEnabled (has);
+            repaint();
+        }
+        void paint (juce::Graphics& g) override
+        {
+            auto& t = track();
+            const bool playing = t.has() && owner.proc.seq.on.load() && ! t.mute;
+            g.setColour (Pal::role (index % 6).withAlpha (t.has() ? 1.0f : 0.35f));
+            g.setFont (Pal::mono (11.0f, true));
+            g.drawText (juce::String (index + 1), 0, 0, 12, getHeight(), juce::Justification::centred);
+            if (playing) g.fillEllipse (12.0f, getHeight() * 0.5f - 2.5f, 5.0f, 5.0f);
+        }
+        void nameClicked()
+        {
+            auto& t = track();
+            if (! t.has()) { owner.chooseTrackFile (index); return; }
+            juce::PopupMenu m;
+            m.addSectionHeader (t.name);
+            m.addItem (1, "Charger un autre WAV...");
+            m.addItem (2, "Montrer le fichier");
+            m.addItem (3, "Vider la piste");
+            juce::Component::SafePointer<TrackRow> safe (this);
+            m.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (&name), [safe] (int r)
+            {
+                if (safe == nullptr) return;
+                if (r == 1) safe->owner.chooseTrackFile (safe->index);
+                if (r == 2 && safe->track().file.existsAsFile()) safe->track().file.revealToUser();
+                if (r == 3) safe->owner.proc.clearTrack (safe->index);
+            });
+        }
+        Content& owner;
+        int index;
+        juce::TextButton name, mute { "M" }, solo { "S" }, clear { "X" };
+        juce::ComboBox bars;
+        BarSlider level;
+    };
+
+    //==========================================================================
+    // Les voies du séquenceur pour les 64 pas : on dessine les valeurs à la souris
+    //==========================================================================
+    struct LaneEditor : public juce::Component
+    {
+        explicit LaneEditor (Content& c) : owner (c) {}
+        Content& owner;
+        int lane = StepSequencerData::laneVel;
+        int hoverStep = -1, lastRev = -1, lastStep = -2;
+
+        static juce::String laneValueText (int lane, int v)
+        {
+            switch (lane)
+            {
+                case StepSequencerData::laneNote: return juce::MidiMessage::getMidiNoteName (v, true, true, 3);
+                case StepSequencerData::laneVel: return juce::String (v);
+                case StepSequencerData::laneSlide: return v ? "LIE" : "-";
+                case StepSequencerData::laneShift: return (v > 0 ? "+" : "") + juce::String (v) + " %";
+                case StepSequencerData::laneRetrig: return "x" + juce::String (v);
+                case StepSequencerData::laneCond: return StepSequencerData::condName (v);
+                default: return juce::String (v) + " %";
+            }
+        }
+        int stepAt (int x) const { return juce::jlimit (0, StepSequencerData::maxSteps - 1, (int) ((float) x / (float) getWidth() * StepSequencerData::maxSteps)); }
+        int valueAt (int y) const
+        {
+            int lo = 0, hi = 1;
+            StepSequencerData::laneRange (lane, lo, hi);
+            const float f = 1.0f - juce::jlimit (0.0f, 1.0f, (float) y / (float) juce::jmax (1, getHeight() - 1));
+            return lo + juce::roundToInt (f * (float) (hi - lo));
+        }
+        void paint (juce::Graphics& g) override
+        {
+            g.fillAll (Pal::bg);
+            int lo = 0, hi = 1;
+            StepSequencerData::laneRange (lane, lo, hi);
+            const int bars = juce::jlimit (1, StepSequencerData::maxBars, owner.proc.seq.bars.load());
+            const int cur = owner.proc.seq.currentStep.load();
+            const float cw = (float) getWidth() / StepSequencerData::maxSteps;
+            const auto col = Pal::teal;
+            for (int s = 0; s < StepSequencerData::maxSteps; ++s)
+            {
+                const bool active = s < bars * StepSequencerData::stepsPerBar;
+                const bool on = owner.proc.seq.data.on[(size_t) s].load();
+                const int v = owner.proc.seq.data.get (lane, s);
+                float f = (float) (v - lo) / (float) juce::jmax (1, hi - lo);
+                if (lane == StepSequencerData::laneShift) f = 0.5f + (float) v / 100.0f;
+                const float x = (float) s * cw;
+                if (s % 16 == 0 && s > 0) { g.setColour (Pal::line); g.drawVerticalLine ((int) x, 0.0f, (float) getHeight()); }
+                auto bar = juce::Rectangle<float> (x + 1.0f, (float) getHeight() * (1.0f - f), cw - 2.0f, (float) getHeight() * f);
+                if (lane == StepSequencerData::laneShift)
+                    bar = juce::Rectangle<float> (x + 1.0f, juce::jmin (getHeight() * 0.5f, getHeight() * (1.0f - f)), cw - 2.0f, std::abs (f - 0.5f) * getHeight() + 1.0f);
+                g.setColour ((on ? col : Pal::line).withAlpha (active ? (s == cur ? 1.0f : 0.75f) : 0.2f));
+                g.fillRect (bar);
+            }
+            if (hoverStep >= 0)
+            {
+                g.setColour (Pal::text);
+                g.setFont (Pal::mono (10.0f, true));
+                g.drawText ("PAS " + juce::String (hoverStep + 1) + " : " + laneValueText (lane, owner.proc.seq.data.get (lane, hoverStep)),
+                            getLocalBounds().reduced (4, 2), juce::Justification::topRight);
+            }
+            g.setColour (Pal::line);
+            g.drawRect (getLocalBounds());
+        }
+        void paintAt (const juce::MouseEvent& e)
+        {
+            const int s = stepAt (e.x);
+            int lo = 0, hi = 1;
+            StepSequencerData::laneRange (lane, lo, hi);
+            int v = valueAt (e.y);
+            if (lane == StepSequencerData::laneShift)
+                v = juce::roundToInt ((0.5f - juce::jlimit (0.0f, 1.0f, (float) e.y / (float) getHeight())) * 100.0f);
+            if (e.mods.isPopupMenu()) v = StepSequencerData::laneDefault (lane);
+            owner.proc.seq.data.set (lane, s, v);
+            hoverStep = s;
+            repaint();
+        }
+        void mouseDown (const juce::MouseEvent& e) override { paintAt (e); }
+        void mouseDrag (const juce::MouseEvent& e) override { paintAt (e); }
+        void mouseMove (const juce::MouseEvent& e) override { hoverStep = stepAt (e.x); repaint(); }
+        void mouseExit (const juce::MouseEvent&) override { hoverStep = -1; repaint(); }
+        void refresh()
+        {
+            const int r = owner.proc.seq.data.revision.load(), st = owner.proc.seq.currentStep.load();
+            if (r != lastRev || st != lastStep) { lastRev = r; lastStep = st; repaint(); }
+        }
+    };
+
     //==========================================================================
     // Construction
     //==========================================================================
-    // composants qui restent (en-tête, familles, macros, sortie, séquenceur)
-    juce::OwnedArray<juce::Component> fixed;
-    juce::OwnedArray<Knob> fixedKnobs;
-    juce::OwnedArray<MacroKnob> macroKnobs;
-    // composants de la page affichée
-    juce::OwnedArray<juce::Component> pageComps;
+    juce::OwnedArray<juce::Component> pageComps;            // composants de la page affichée
     std::vector<Knob*> pageKnobs;
     std::vector<ParamCombo*> pageCombos;
     std::vector<Screen*> screens;
+    std::vector<MacroKnob*> pageMacros;
+    struct PanelDef { juce::Rectangle<int> r; juce::String title; juce::Colour col; };
+    std::vector<PanelDef> panels;
 
-    LedButton famButtons[numFamilies];
-    juce::OwnedArray<juce::TextButton> tabButtons;
-    juce::ComboBox presetBox;
-    juce::TextButton prevBtn { "<" }, nextBtn { ">" }, bankBtn { "BANQUE" }, saveBtn { "SAVE" }, mutateBtn { "VARIER" }, keysBtn { "CLAVIER" };
-    juce::TextButton seqOnBtn { "SEQUENCEUR OFF" }, recBtn { "REC" }, shiftL { "<<" }, shiftR { ">>" };
+    juce::OwnedArray<juce::TextButton> famTabs, subTabs;
+    juce::OwnedArray<TrackRow> trackRows;
+    juce::ComboBox presetBox, bounceBars, barsBox, rateBox;
+    juce::TextButton prevBtn { "<" }, nextBtn { ">" }, bankBtn { "BANQUE" }, saveBtn { "SAVE" }, mutateBtn { "VARIER" },
+                     playBtn { "PLAY" }, cutBtn { "COUPER SYNTHE" }, bounceBtn { "BOUNCE" }, folderBtn { "DOSSIER" },
+                     recBtn { "REC" }, shiftL { "<<" }, shiftR { ">>" }, keysBtn { "CLAVIER" }, clearBtn { "EFFACER" };
     juce::TextButton patBtn[8];
-    juce::ComboBox barsBox, rateBox;
-    juce::Slider gateSlider, tempoSlider;
-    struct HueBar : public juce::Component
-    {
-        std::function<void (float)> onChange;
-        float value = 0.52f;
-        void paint (juce::Graphics& g) override
-        {
-            const auto r = getLocalBounds().toFloat().reduced (1.0f);
-            const auto bar = r.withTrimmedTop (r.getHeight() * 0.30f).withTrimmedBottom (r.getHeight() * 0.30f);
-            juce::ColourGradient grad (juce::Colour::fromHSV (0.0f, 0.8f, 1.0f, 1.0f), r.getX(), 0.0f, juce::Colour::fromHSV (1.0f, 0.8f, 1.0f, 1.0f), r.getRight(), 0.0f, false);
-            for (int i = 1; i < 6; ++i) grad.addColour ((double) i / 6.0, juce::Colour::fromHSV ((float) i / 6.0f, 0.8f, 1.0f, 1.0f));
-            g.setGradientFill (grad);
-            g.fillRect (bar);
-            g.setColour (juce::Colours::white);
-            g.fillRect (r.getX() + value * r.getWidth() - 1.5f, r.getY(), 3.0f, r.getHeight());
-        }
-        void set (int x) { value = juce::jlimit (0.0f, 1.0f, (float) x / (float) juce::jmax (1, getWidth())); repaint(); if (onChange) onChange (value); }
-        void mouseDown (const juce::MouseEvent& e) override { set (e.x); }
-        void mouseDrag (const juce::MouseEvent& e) override { set (e.x); }
-    } hueBar;
+    juce::OwnedArray<juce::TextButton> laneBtns;
+    BarSlider tempoSlider, volSlider, gateSlider, swingSlider, loopLevel;
     std::unique_ptr<StepGrid> stepGrid;
+    std::unique_ptr<LaneEditor> laneEditor;
     std::unique_ptr<juce::MidiKeyboardComponent> keyboard;
     std::unique_ptr<Screen> headScope;
+    std::unique_ptr<juce::FileChooser> chooser;
     Browser* browser = nullptr;
 
     int family = famOsc;
     int tab[numFamilies] {};
-    int builtFamily = -1, builtTab = -1, builtRev = -1;
-    int shownOscType = -1, shownFxType = -1, shownFilterType = -1;
-    int lastRev = -1, lastPresetIdx = -99;
-    juce::String lastPresetName;
-    juce::String flash;
+    int builtRev = -1, lastTracksRev = -1;
+    int shownOscType[3] { -1, -1, -1 }, shownFxType = -1, shownFilterType[2] { -1, -1 };
+    int lastPresetIdx = -99;
+    juce::String lastPresetName, flash, bounceMsg;
     double flashUntil = 0.0;
     float peakShown = 0.0f;
 
     // zones (coordonnées de base 1280 x 660)
-    const juce::Rectangle<int> famPanel { 8, 58, 168, 420 }, screenA { 184, 86, 410, 392 }, screenB { 602, 86, 410, 392 },
-                               wide { 184, 58, 828, 420 }, macroPanel { 1020, 58, 252, 222 }, outPanel { 1020, 288, 252, 190 },
-                               seqPanel { 8, 486, 1264, 168 };
-    juce::String titleA, titleB, titleWide;
+    const juce::Rectangle<int> trackPanel { 8, 52, 316, 398 }, synthArea { 332, 80, 940, 370 }, seqPanel { 8, 456, 1264, 198 };
 
     static constexpr int fxSlots[4] = { fxslot_ains1, fxslot_ains2, fxslot_global1, fxslot_global2 };
 
-    juce::TextButton* fixedButton (juce::TextButton& b, juce::Rectangle<int> r, std::function<void()> fn)
+    void place (juce::Component& c, juce::Rectangle<int> r) { addAndMakeVisible (c); c.setBounds (r); }
+    void button (juce::TextButton& b, juce::Rectangle<int> r, std::function<void()> fn) { place (b, r); b.onClick = std::move (fn); }
+    void bar (BarSlider& s, juce::Rectangle<int> r, double lo, double hi, double step, juce::Colour c = Pal::teal)
     {
-        addAndMakeVisible (b);
-        b.setBounds (r);
-        b.onClick = std::move (fn);
-        return &b;
+        s.setRange (lo, hi, step);
+        s.accent = c;
+        place (s, r);
     }
 
     void build()
     {
         // --- en-tête
-        fixedButton (prevBtn, { 214, 12, 26, 28 }, [this] { stepPreset (-1); });
-        addAndMakeVisible (presetBox);
-        presetBox.setBounds (244, 12, 236, 28);
+        button (prevBtn, { 200, 10, 24, 26 }, [this] { stepPreset (-1); });
+        place (presetBox, { 228, 10, 230, 26 });
         presetBox.onChange = [this] { presetBoxChanged(); };
-        fixedButton (nextBtn, { 484, 12, 26, 28 }, [this] { stepPreset (1); });
-        fixedButton (bankBtn, { 518, 12, 76, 28 }, [this] { setFamily (famBank); });
-        fixedButton (saveBtn, { 598, 12, 56, 28 }, [this] { saveDialog(); });
-        fixedButton (mutateBtn, { 658, 12, 70, 28 }, [this] { mutate (juce::ModifierKeys::currentModifiers.isShiftDown()); });
-        fixedButton (keysBtn, { 732, 12, 80, 28 }, [this] { toggleKeyboard(); });
+        button (nextBtn, { 462, 10, 24, 26 }, [this] { stepPreset (1); });
+        button (bankBtn, { 492, 10, 72, 26 }, [this] { setFamily (famBank); });
+        button (saveBtn, { 568, 10, 52, 26 }, [this] { saveDialog(); });
+        button (mutateBtn, { 624, 10, 66, 26 }, [this] { mutate (juce::ModifierKeys::currentModifiers.isShiftDown()); });
+        button (playBtn, { 704, 10, 70, 26 }, [this] { proc.seq.on = ! proc.seq.on.load(); });
+        bar (tempoSlider, { 778, 10, 96, 26 }, 40.0, 240.0, 1.0, Pal::cyan);
+        tempoSlider.textFromValueFunction = [] (double v) { return juce::String (juce::roundToInt (v)) + " BPM"; };
+        tempoSlider.onValueChange = [this] { proc.seq.tempo = (float) tempoSlider.getValue(); };
+        button (cutBtn, { 880, 10, 120, 26 }, [this] { proc.synthCut = ! proc.synthCut.load(); });
         headScope = std::make_unique<Screen> (*this, 0, "", Pal::cyan);
-        addAndMakeVisible (*headScope);
-        headScope->setBounds (820, 8, 192, 38);
-        addAndMakeVisible (hueBar);
-        hueBar.setBounds (1020, 12, 240, 28);
-        hueBar.onChange = [this] (float h)
-        {
-            Pal::update (h);
-            if (auto* ed = findParentComponentOfClass<MS2Editor>()) { ed->laf.refreshColours(); ed->repaint(); }
-            builtRev = -1;           // reconstruit la page avec les nouvelles couleurs
-            stepGrid->setAccent (Pal::teal);
-            repaint();
-        };
+        place (*headScope, { 1006, 8, 106, 30 });
+        bar (volSlider, { 1118, 10, 104, 26 }, 0.0, 1.0, 0.0, Pal::cyan);
+        volSlider.textFromValueFunction = [this] (double) { return "VOL " + juce::String (proc.patch().volume.get_display()); };
+        volSlider.onValueChange = [this] { proc.setParam01 (&proc.patch().volume, (float) volSlider.getValue()); };
+        volSlider.setDoubleClickReturnValue (true, proc.patch().volume.get_default_value_f01());
         fillPresetBox();
 
-        // --- familles
+        // --- familles (onglets au-dessus du synthé)
+        const int fw = 940 / numFamilies;
         for (int i = 0; i < numFamilies; ++i)
         {
-            famButtons[i].setButtonText (familyNames[i]);
-            fixedButton (famButtons[i], { 14 + (i % 2) * 78, 86 + (i / 2) * 78, 74, 70 }, [this, i] { setFamily (i); });
+            auto* b = famTabs.add (new juce::TextButton (familyNames[i]));
+            button (*b, { 332 + i * fw, 52, fw - 3, 24 }, [this, i] { setFamily (i); });
         }
 
-        // --- macros et sortie
-        for (int m = 0; m < 6; ++m)
+        // --- pistes d'accompagnement
+        for (int i = 0; i < MS2Loops::numTracks; ++i)
         {
-            auto* k = macroKnobs.add (new MacroKnob (*this, m));
-            addAndMakeVisible (k);
-            k->setBounds (1030 + (m % 2) * 118, 84 + (m / 2) * 64, 112, 62);
+            auto* r = trackRows.add (new TrackRow (*this, i));
+            place (*r, { 16, 78 + i * 34, 300, 34 });
         }
-        {
-            auto* k = fixedKnobs.add (new Knob (*this, [this] { return &proc.patch().volume; }, "VOLUME", Pal::cyan));
-            addAndMakeVisible (k);
-            k->setBounds (1036, 316, 150, 150);
-        }
+        button (bounceBtn, { 16, 358, 92, 26 }, [this] { bounceMsg = proc.armBounce (juce::jmax (1, bounceBars.getSelectedId())); repaint (trackPanel); });
+        place (bounceBars, { 112, 358, 96, 26 });
+        for (int b : { 1, 2, 4, 8 }) bounceBars.addItem (juce::String (b) + " MES", b);
+        bounceBars.setSelectedId (2, juce::dontSendNotification);
+        button (folderBtn, { 212, 358, 104, 26 }, [] { auto d = MS2Processor::getBounceDirectory(); d.createDirectory(); d.startAsProcess(); });
+        bar (loopLevel, { 16, 416, 300, 24 }, 0.0, 1.0, 0.0, Pal::violet);
+        loopLevel.textFromValueFunction = [this] (double v) { return "NIVEAU DES PISTES  " + juce::String (juce::roundToInt (juce::Decibels::gainToDecibels ((float) (v / 0.8) * (float) (v / 0.8), -60.0f))) + " dB"; };
+        loopLevel.setDoubleClickReturnValue (true, 0.8);
+        loopLevel.onValueChange = [this] { proc.loops.masterLevel = (float) loopLevel.getValue(); };
 
-        // --- séquenceur (toujours visible)
-        fixedButton (seqOnBtn, { 18, 512, 150, 26 }, [this] { proc.seq.on = ! proc.seq.on.load(); });
-        addAndMakeVisible (barsBox);
-        barsBox.setBounds (18, 544, 150, 24);
-        for (int b = 1; b <= 4; ++b) barsBox.addItem (juce::String (b) + (b == 1 ? " mesure" : " mesures"), b);
-        barsBox.onChange = [this] { proc.seq.bars = juce::jmax (1, barsBox.getSelectedId()); };
-        addAndMakeVisible (rateBox);
-        rateBox.setBounds (18, 572, 150, 24);
-        rateBox.addItem ("1/8", 1); rateBox.addItem ("1/16", 2); rateBox.addItem ("1/32", 3);
-        rateBox.onChange = [this] { proc.seq.rate = juce::jmax (0, rateBox.getSelectedId() - 1); };
-        for (auto* s : { &gateSlider, &tempoSlider })
-        {
-            s->setSliderStyle (juce::Slider::LinearHorizontal);
-            s->setTextBoxStyle (juce::Slider::NoTextBox, false, 0, 0);
-            addAndMakeVisible (*s);
-        }
-        gateSlider.setRange (5.0, 100.0, 1.0);
-        gateSlider.setBounds (66, 600, 70, 22);
-        gateSlider.onValueChange = [this] { proc.seq.gate = (float) gateSlider.getValue() / 100.0f; repaint (seqPanel); };
-        tempoSlider.setRange (40.0, 240.0, 1.0);
-        tempoSlider.setBounds (66, 626, 70, 22);
-        tempoSlider.onValueChange = [this] { proc.seq.tempo = (float) tempoSlider.getValue(); repaint (seqPanel); };
+        // --- séquenceur
         for (int p = 0; p < 8; ++p)
         {
             patBtn[p].setButtonText (juce::String (p + 1));
-            fixedButton (patBtn[p], { 820 + p * 30, 490, 28, 20 }, [this, p] { proc.seq.data.selectPattern (p); });
+            button (patBtn[p], { 18 + p * 37, 482, 34, 22 }, [this, p] { proc.seq.data.selectPattern (p); });
         }
-        fixedButton (shiftL, { 1066, 490, 34, 20 }, [this] { proc.seq.data.rotate (-1, proc.seq.bars.load() * 16); });
-        fixedButton (shiftR, { 1102, 490, 34, 20 }, [this] { proc.seq.data.rotate (1, proc.seq.bars.load() * 16); });
-        fixedButton (recBtn, { 1142, 490, 56, 20 }, [this] { proc.seq.rec = ! proc.seq.rec.load(); });
+        place (barsBox, { 18, 510, 96, 22 });
+        for (int b = 1; b <= 4; ++b) barsBox.addItem (juce::String (b) + (b == 1 ? " mesure" : " mesures"), b);
+        barsBox.onChange = [this] { proc.seq.bars = juce::jmax (1, barsBox.getSelectedId()); };
+        place (rateBox, { 118, 510, 66, 22 });
+        rateBox.addItem ("1/8", 1); rateBox.addItem ("1/16", 2); rateBox.addItem ("1/32", 3);
+        rateBox.onChange = [this] { proc.seq.rate = juce::jmax (0, rateBox.getSelectedId() - 1); };
+        button (recBtn, { 188, 510, 58, 22 }, [this] { proc.seq.rec = ! proc.seq.rec.load(); });
+        button (shiftL, { 250, 510, 32, 22 }, [this] { proc.seq.data.rotate (-1, proc.seq.bars.load() * 16); });
+        button (shiftR, { 286, 510, 32, 22 }, [this] { proc.seq.data.rotate (1, proc.seq.bars.load() * 16); });
+        bar (gateSlider, { 18, 538, 300, 22 }, 5.0, 100.0, 1.0);
+        gateSlider.textFromValueFunction = [] (double v) { return "GATE  " + juce::String (juce::roundToInt (v)) + " %"; };
+        gateSlider.onValueChange = [this] { proc.seq.gate = (float) gateSlider.getValue() / 100.0f; };
+        bar (swingSlider, { 18, 564, 300, 22 }, 50.0, 75.0, 1.0);
+        swingSlider.textFromValueFunction = [] (double v) { return "SWING  " + juce::String (juce::roundToInt (v)) + " %"; };
+        swingSlider.setDoubleClickReturnValue (true, 50.0);
+        swingSlider.onValueChange = [this] { proc.seq.swing = (float) swingSlider.getValue(); };
+        button (keysBtn, { 18, 592, 146, 22 }, [this] { toggleKeyboard(); });
+        button (clearBtn, { 172, 592, 146, 22 }, [this]
+        {
+            for (int s = 0; s < StepSequencerData::maxSteps; ++s) proc.seq.data.on[(size_t) s] = false;
+            ++proc.seq.data.revision;
+        });
         stepGrid = std::make_unique<StepGrid> (proc.seq, Pal::teal);
-        addAndMakeVisible (*stepGrid);
-        stepGrid->setBounds (184, 514, 1076, 134);
+        place (*stepGrid, { 332, 478, 930, 98 });
+        const char* lanes[] = { "NOTE", "VELO", "DUREE", "PROBA", "GLISSE", "MOD", "DECALAGE", "REPETE", "CONDITION" };
+        const int laneIds[] = { StepSequencerData::laneNote, StepSequencerData::laneVel, StepSequencerData::laneLen, StepSequencerData::laneProb,
+                                StepSequencerData::laneSlide, StepSequencerData::laneMod, StepSequencerData::laneShift,
+                                StepSequencerData::laneRetrig, StepSequencerData::laneCond };
+        for (int i = 0; i < 9; ++i)
+        {
+            auto* b = laneBtns.add (new juce::TextButton (lanes[i]));
+            const int id = laneIds[i];
+            button (*b, { 358 + i * 100, 580, 97, 18 }, [this, id] { laneEditor->lane = id; laneEditor->repaint(); refreshLaneButtons(); });
+        }
+        laneEditor = std::make_unique<LaneEditor> (*this);
+        place (*laneEditor, { 358, 600, 904, 48 });
         keyboard = std::make_unique<juce::MidiKeyboardComponent> (proc.keyboardState, juce::MidiKeyboardComponent::horizontalKeyboard);
         addChildComponent (*keyboard);
-        keyboard->setBounds (184, 514, 1076, 134);
+        keyboard->setBounds (332, 478, 930, 170);
         keyboard->setAvailableRange (24, 108);
         keyboard->setLowestVisibleKey (36);
+        refreshLaneButtons();
 
         setFamily (famOsc);
         refreshAll();
     }
 
+    void refreshLaneButtons()
+    {
+        const int ids[] = { 0, 1, 2, 3, 4, 5, 6, 7, 8 };
+        juce::ignoreUnused (ids);
+        const int laneIds[] = { StepSequencerData::laneNote, StepSequencerData::laneVel, StepSequencerData::laneLen, StepSequencerData::laneProb,
+                                StepSequencerData::laneSlide, StepSequencerData::laneMod, StepSequencerData::laneShift,
+                                StepSequencerData::laneRetrig, StepSequencerData::laneCond };
+        for (int i = 0; i < laneBtns.size(); ++i) laneBtns[i]->setToggleState (laneEditor->lane == laneIds[i], juce::dontSendNotification);
+    }
+
+    void chooseTrackFile (int index)
+    {
+        chooser = std::make_unique<juce::FileChooser> ("Charger une boucle (piste " + juce::String (index + 1) + ")",
+                                                       juce::File::getSpecialLocation (juce::File::userMusicDirectory), "*.wav;*.aif;*.aiff;*.flac");
+        juce::Component::SafePointer<Content> safe (this);
+        chooser->launchAsync (juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles, [safe, index] (const juce::FileChooser& fc)
+        {
+            if (safe == nullptr || fc.getResult() == juce::File()) return;
+            if (! safe->proc.loadTrackFile (index, fc.getResult())) safe->showFlash ("FICHIER ILLISIBLE");
+        });
+    }
+
     //==========================================================================
-    // Pages
+    // Pages du synthé
     //==========================================================================
     void setFamily (int f)
     {
         family = f;
-        builtFamily = -1;
         rebuildPage();
     }
 
@@ -880,234 +1101,227 @@ struct MS2Editor::Content : public juce::Component, public juce::DragAndDropCont
         pageKnobs.clear();
         pageCombos.clear();
         screens.clear();
+        pageMacros.clear();
+        panels.clear();
         pageComps.clear();
-        tabButtons.clear();
+        subTabs.clear();
     }
 
-    void setTabs (const juce::StringArray& names)
+    // onglets secondaires (LFO 1..12, effets) : retourne la zone restante
+    juce::Rectangle<int> setSubTabs (const juce::StringArray& names)
     {
         const int n = names.size();
-        if (n == 0) return;
-        const int w = juce::jmin (130, (828 - (n - 1) * 3) / n);
+        const int w = (940 - (n - 1) * 3) / n;
         for (int i = 0; i < n; ++i)
         {
-            auto* b = tabButtons.add (new juce::TextButton (names[i]));
-            addAndMakeVisible (b);
-            b->setBounds (184 + i * (w + 3), 58, w, 24);
-            b->setClickingTogglesState (false);
+            auto* b = subTabs.add (new juce::TextButton (names[i]));
+            button (*b, { 332 + i * (w + 3), 80, w, 20 }, [this, i] { tab[family] = i; rebuildPage(); });
             b->setToggleState (i == tab[family], juce::dontSendNotification);
-            b->onClick = [this, i] { tab[family] = i; builtFamily = -1; rebuildPage(); };
         }
+        return synthArea.withTrimmedTop (24);
     }
 
     struct KnobDef { ParamGetter get; juce::String label; };
 
-    // Remplit un écran : graphique (si la place le permet), listes (2 par ligne), potards (4 par ligne)
-    void fillScreen (juce::Rectangle<int> area, std::vector<ParamGetter> combosIn, std::vector<std::function<bool (int)>> keeps,
-                     std::vector<KnobDef> knobsIn, int role, int gfxMode, const juce::String& gfxTitle, int env = 0)
+    // Remplit un panneau : titre, graphique (s'il reste de la place), listes, potards (petits, en grille)
+    void fillPanel (juce::Rectangle<int> area, const juce::String& title, std::vector<ParamGetter> combosIn,
+                    std::vector<std::function<bool (int)>> keeps, std::vector<KnobDef> knobsIn, int role,
+                    int gfxMode = -1, const juce::String& gfxTitle = {}, int env = 0)
     {
-        auto in = area.reduced (10).withTrimmedTop (22);
-        const int comboRows = ((int) combosIn.size() + 1) / 2;
-        const int knobRows = ((int) knobsIn.size() + 3) / 4;
-        const bool gfx = gfxMode >= 0 && knobRows <= 1 && comboRows <= 2;
-        if (gfx)
+        panels.push_back ({ area, title, Pal::role (role) });
+        auto in = area.reduced (8).withTrimmedTop (18);
+        const int ccols = juce::jlimit (1, 3, in.getWidth() / 140);
+        const int comboRows = ((int) combosIn.size() + ccols - 1) / ccols;
+        const int kcols = juce::jmax (1, in.getWidth() / 72);
+        const int knobRows = ((int) knobsIn.size() + kcols - 1) / kcols;
+        const int kh = 84;
+        const int need = comboRows * 26 + knobRows * kh + (comboRows > 0 ? 4 : 0);
+        if (gfxMode >= 0 && in.getHeight() - need - 6 >= 60)
         {
             auto* s = new Screen (*this, gfxMode, gfxTitle, Pal::role (role), env);
             pageComps.add (s);
-            addAndMakeVisible (s);
-            s->setBounds (in.removeFromTop (juce::jmin (196, in.getHeight() - comboRows * 30 - 128 - 4)));
+            place (*s, in.removeFromTop (juce::jmin (160, in.getHeight() - need - 6)));
             screens.push_back (s);
             in.removeFromTop (6);
         }
-        const int cw = (in.getWidth() - 6) / 2;
+        const int cw = (in.getWidth() - (ccols - 1) * 4) / ccols;
         for (size_t i = 0; i < combosIn.size(); ++i)
         {
             auto* c = new ParamCombo (*this, combosIn[i], i < keeps.size() ? keeps[i] : std::function<bool (int)> {});
             pageComps.add (c);
-            addAndMakeVisible (c);
-            c->setBounds (in.getX() + (int) (i % 2) * (cw + 6), in.getY() + (int) (i / 2) * 30, cw, 26);
+            place (*c, { in.getX() + (int) (i % (size_t) ccols) * (cw + 4), in.getY() + (int) (i / (size_t) ccols) * 26, cw, 22 });
             c->fill();
             pageCombos.push_back (c);
         }
-        in.removeFromTop (comboRows * 30 + (comboRows > 0 ? 4 : 0));
-        const int kw = in.getWidth() / 4;
-        const int kh = juce::jmin (128, knobRows > 0 ? in.getHeight() / knobRows : 128);
-        for (size_t i = 0; i < knobsIn.size() && i < 12; ++i)
+        in.removeFromTop (comboRows * 26 + (comboRows > 0 ? 4 : 0));
+        const int kw = in.getWidth() / kcols;
+        for (size_t i = 0; i < knobsIn.size(); ++i)
         {
             auto* k = new Knob (*this, knobsIn[i].get, knobsIn[i].label, Pal::role (role));
             pageComps.add (k);
-            addAndMakeVisible (k);
-            k->setBounds (in.getX() + (int) (i % 4) * kw, in.getY() + (int) (i / 4) * kh, kw, kh);
+            place (*k, { in.getX() + (int) (i % (size_t) kcols) * kw, in.getY() + (int) (i / (size_t) kcols) * kh, kw, kh });
             pageKnobs.push_back (k);
         }
+    }
+
+    // les trois réglages d'un oscillateur
+    void oscPanel (juce::Rectangle<int> area, int o)
+    {
+        auto& s = sc();
+        auto& osc = s.osc[o];
+        shownOscType[o] = osc.type.val.i;
+        Parameter* mt[3] = { &s.mute_o1, &s.mute_o2, &s.mute_o3 };
+        Parameter* lv[3] = { &s.level_o1, &s.level_o2, &s.level_o3 };
+        Parameter* mute = mt[o];
+        Parameter* level = lv[o];
+        std::vector<ParamGetter> combos { [&osc] { return &osc.type; }, [mute] { return mute; } };
+        std::vector<std::function<bool (int)>> keeps { [] (int t) { return t != ot_string && t != ot_audioinput; }, {} };
+        std::vector<KnobDef> knobs;
+        for (int k = 0; k < n_osc_params; ++k)
+        {
+            auto* p = &osc.p[k];
+            if (p->ctrltype == ct_none) continue;
+            if (p->is_discrete_selection())
+            {
+                combos.push_back ([&osc, k] { return &osc.p[k]; });
+                keeps.push_back ([p] (int i)
+                {
+                    if (p->ctrltype != ct_twist_engine) return true;
+                    const auto n = juce::String (p->get_display (true, p->value_to_normalized ((float) i)));
+                    return ! (n.containsIgnoreCase ("String") || n.containsIgnoreCase ("Modal"));   // pas de modélisation physique
+                });
+            }
+            else knobs.push_back ({ [&osc, k] { return &osc.p[k]; }, frName (p->get_name()) });
+        }
+        knobs.push_back ({ [&osc] { return &osc.octave; }, "OCTAVE" });
+        knobs.push_back ({ [&osc] { return &osc.pitch; }, "ACCORD" });
+        knobs.push_back ({ [level] { return level; }, "NIVEAU" });
+        combos.push_back ([&osc] { return &osc.keytrack; });
+        combos.push_back ([&osc] { return &osc.retrigger; });
+        fillPanel (area, "OSC " + juce::String (o + 1) + "   //   " + juce::String (osc.type.get_display()).toUpperCase(),
+                   combos, keeps, knobs, o == 0 ? 0 : o == 1 ? 4 : 5);
     }
 
     void rebuildPage()
     {
         clearPage();
-        builtFamily = family;
-        builtTab = tab[family];
         builtRev = proc.uiRevision.load();
-        for (int i = 0; i < numFamilies; ++i)
-        {
-            famButtons[i].setToggleState (i == family, juce::dontSendNotification);
-            famButtons[i].setLed (i == family ? 1.0f : 0.25f, Pal::role (familyRoles[i]));
-        }
-        titleA = titleB = titleWide = {};
+        for (int i = 0; i < famTabs.size(); ++i) famTabs[i]->setToggleState (i == family, juce::dontSendNotification);
         auto& s = sc();
-        const int role = familyRoles[family];
+        const auto A = synthArea;
+        auto cols = [] (juce::Rectangle<int> r, int n, int i) { const int w = (r.getWidth() - (n - 1) * 8) / n; return juce::Rectangle<int> (r.getX() + i * (w + 8), r.getY(), w, r.getHeight()); };
 
         switch (family)
         {
             case famOsc:
-            {
-                setTabs ({ "OSC 1", "OSC 2", "OSC 3" });
-                const int o = tab[famOsc];
-                auto& osc = s.osc[o];
-                shownOscType = osc.type.val.i;
-                std::vector<ParamGetter> combos { [&osc] { return &osc.type; } };
-                std::vector<std::function<bool (int)>> keeps { [] (int t) { return t != ot_string && t != ot_audioinput; } };
-                std::vector<KnobDef> knobs, rest;
-                for (int k = 0; k < n_osc_params; ++k)
-                {
-                    auto* p = &osc.p[k];
-                    if (p->ctrltype == ct_none) continue;
-                    if (p->is_discrete_selection())
-                    {
-                        combos.push_back ([&osc, k] { return &osc.p[k]; });
-                        keeps.push_back ([p] (int i)
-                        {
-                            if (p->ctrltype != ct_twist_engine) return true;
-                            const auto n = juce::String (p->get_display (true, p->value_to_normalized ((float) i)));
-                            return ! (n.containsIgnoreCase ("String") || n.containsIgnoreCase ("Modal"));   // pas de modélisation physique
-                        });
-                    }
-                    else (knobs.size() < 4 ? knobs : rest).push_back ({ [&osc, k] { return &osc.p[k]; }, frName (p->get_name()) });
-                }
-                Parameter* lv[3] = { &s.level_o1, &s.level_o2, &s.level_o3 };
-                Parameter* level = lv[o];
-                rest.push_back ({ [&osc] { return &osc.octave; }, "OCTAVE" });
-                rest.push_back ({ [&osc] { return &osc.pitch; }, "ACCORD" });
-                rest.push_back ({ [level] { return level; }, "NIVEAU" });
-                const juce::String typeName = juce::String (osc.type.get_display()).toUpperCase();
-                titleA = "OSC " + juce::String (o + 1) + "   //   " + typeName;
-                titleB = "OSC " + juce::String (o + 1) + "   //   HAUTEUR ET NIVEAU";
-                fillScreen (screenA, combos, keeps, knobs, o == 0 ? 0 : o == 1 ? 4 : 5, 0, "SORTIE   oscilloscope");
-                Parameter* mt[3] = { &s.mute_o1, &s.mute_o2, &s.mute_o3 };
-                Parameter* mute = mt[o];
-                fillScreen (screenB, { [mute] { return mute; }, [&osc] { return &osc.keytrack; }, [&osc] { return &osc.retrigger; } }, {}, rest, o == 0 ? 1 : o == 1 ? 3 : 0, 0, "SORTIE   oscilloscope");
+                for (int o = 0; o < 3; ++o) oscPanel (cols (A, 3, o), o);
                 break;
-            }
             case famMix:
-                titleA = "MIXEUR   //   NIVEAUX";
-                titleB = "MIXEUR   //   ANNEAU, FM, BRUIT";
-                fillScreen (screenA, { [&s] { return &s.mute_o1; }, [&s] { return &s.mute_o2; }, [&s] { return &s.mute_o3; }, [&s] { return &s.mute_noise; } }, {},
-                            { { [&s] { return &s.level_o1; }, "OSC 1" }, { [&s] { return &s.level_o2; }, "OSC 2" },
-                              { [&s] { return &s.level_o3; }, "OSC 3" }, { [&s] { return &s.level_noise; }, "BRUIT" } }, 3, 0, "SORTIE   oscilloscope");
-                fillScreen (screenB, { [&s] { return &s.mute_ring_12; }, [&s] { return &s.mute_ring_23; }, [&s] { return &s.fm_switch; } }, {},
-                            { { [&s] { return &s.level_ring_12; }, "RING 1x2" }, { [&s] { return &s.level_ring_23; }, "RING 2x3" },
-                              { [&s] { return &s.fm_depth; }, "FM" }, { [&s] { return &s.noise_colour; }, "COULEUR" } }, 4, 0, "SORTIE   oscilloscope");
+                fillPanel (cols (A, 2, 0), "MIXEUR   //   SOURCES  (ACTIF / COUPE  et  niveaux)",
+                           { [&s] { return &s.mute_o1; }, [&s] { return &s.mute_o2; }, [&s] { return &s.mute_o3; },
+                             [&s] { return &s.mute_noise; }, [&s] { return &s.mute_ring_12; }, [&s] { return &s.mute_ring_23; } }, {},
+                           { { [&s] { return &s.level_o1; }, "OSC 1" }, { [&s] { return &s.level_o2; }, "OSC 2" }, { [&s] { return &s.level_o3; }, "OSC 3" },
+                             { [&s] { return &s.level_noise; }, "BRUIT" }, { [&s] { return &s.level_ring_12; }, "RING 1x2" },
+                             { [&s] { return &s.level_ring_23; }, "RING 2x3" }, { [&s] { return &s.noise_colour; }, "COULEUR" } }, 3, 0, "SORTIE   oscilloscope");
+                fillPanel (cols (A, 2, 1), "MIXEUR   //   FM ENTRE OSCILLATEURS", { [&s] { return &s.fm_switch; } }, {},
+                           { { [&s] { return &s.fm_depth; }, "FM" } }, 4, 0, "SORTIE   oscilloscope");
                 break;
             case famFilter:
-            {
-                setTabs ({ "FILTRE 1", "FILTRE 2" });
-                const int f = tab[famFilter];
-                shownFilterType = s.filterunit[f].type.val.i;
-                titleA = "FILTRE " + juce::String (f + 1) + "   //   " + juce::String (s.filterunit[f].type.get_display()).toUpperCase();
-                titleB = "BRANCHEMENT   //   SATURATION";
-                fillScreen (screenA, { [&s, f] { return &s.filterunit[f].type; }, [&s, f] { return &s.filterunit[f].subtype; } }, {},
-                            { { [&s, f] { return &s.filterunit[f].cutoff; }, "CUTOFF" }, { [&s, f] { return &s.filterunit[f].resonance; }, "RESO" },
-                              { [&s, f] { return &s.filterunit[f].envmod; }, "ENV" }, { [&s, f] { return &s.filterunit[f].keytrack; }, "CLAVIER" } }, 1, 0, "SORTIE   oscilloscope");
-                fillScreen (screenB, { [&s] { return &s.filterblock_configuration; }, [&s] { return &s.wsunit.type; } }, {},
-                            { { [&s] { return &s.wsunit.drive; }, "DRIVE" }, { [&s] { return &s.filter_balance; }, "BALANCE" },
-                              { [&s] { return &s.feedback; }, "RETOUR" } }, 2, 0, "SORTIE   oscilloscope");
+                for (int f = 0; f < 2; ++f)
+                {
+                    auto& fu = s.filterunit[f];
+                    shownFilterType[f] = fu.type.val.i;
+                    fillPanel (cols (A, 3, f), "FILTRE " + juce::String (f + 1) + "   //   " + juce::String (fu.type.get_display()).toUpperCase(),
+                               { [&fu] { return &fu.type; }, [&fu] { return &fu.subtype; } }, {},
+                               { { [&fu] { return &fu.cutoff; }, "CUTOFF" }, { [&fu] { return &fu.resonance; }, "RESO" },
+                                 { [&fu] { return &fu.envmod; }, "ENV" }, { [&fu] { return &fu.keytrack; }, "CLAVIER" } }, 1, 0, "SORTIE   oscilloscope");
+                }
+                fillPanel (cols (A, 3, 2), "BRANCHEMENT   //   SATURATION",
+                           { [&s] { return &s.filterblock_configuration; }, [&s] { return &s.wsunit.type; } }, {},
+                           { { [&s] { return &s.wsunit.drive; }, "DRIVE" }, { [&s] { return &s.filter_balance; }, "BALANCE" },
+                             { [&s] { return &s.feedback; }, "RETOUR" } }, 2, 0, "SORTIE   oscilloscope");
                 break;
-            }
             case famEnv:
                 for (int e = 0; e < 2; ++e)
                 {
                     auto& en = s.adsr[e];
-                    (e == 0 ? titleA : titleB) = e == 0 ? "ENVELOPPE   //   AMPLI (volume)" : "ENVELOPPE   //   FILTRE";
-                    fillScreen (e == 0 ? screenA : screenB, { [&en] { return &en.mode; } }, {},
-                                { { [&en] { return &en.a; }, "ATTAQUE" }, { [&en] { return &en.d; }, "DECAY" },
-                                  { [&en] { return &en.s; }, "MAINTIEN" }, { [&en] { return &en.r; }, "RELACHE" } }, e == 0 ? 2 : 1, 1,
-                                e == 0 ? "AMPLI" : "FILTRE", e);
+                    fillPanel (cols (A, 2, e), e == 0 ? "ENVELOPPE   //   AMPLI (volume)" : "ENVELOPPE   //   FILTRE", { [&en] { return &en.mode; } }, {},
+                               { { [&en] { return &en.a; }, "ATTAQUE" }, { [&en] { return &en.d; }, "DECAY" },
+                                 { [&en] { return &en.s; }, "MAINTIEN" }, { [&en] { return &en.r; }, "RELACHE" } }, e == 0 ? 2 : 1, 1, e == 0 ? "AMPLI" : "FILTRE", e);
                 }
                 break;
             case famLfo:
             {
-                setTabs ({ "LFO 1", "LFO 2", "LFO 3", "LFO 4", "LFO 5", "LFO 6", "S-LFO 1", "S-LFO 2", "S-LFO 3", "S-LFO 4", "S-LFO 5", "S-LFO 6" });
+                const auto R = setSubTabs ({ "LFO 1", "LFO 2", "LFO 3", "LFO 4", "LFO 5", "LFO 6", "S-LFO 1", "S-LFO 2", "S-LFO 3", "S-LFO 4", "S-LFO 5", "S-LFO 6" });
                 const int l = tab[famLfo];
                 auto& lf = s.lfo[l];
                 const juce::String nm = l < 6 ? "LFO " + juce::String (l + 1) : "S-LFO " + juce::String (l - 5);
-                titleA = nm + "   //   " + juce::String (lf.shape.get_display()).toUpperCase();
-                titleB = nm + "   //   SON ENVELOPPE";
-                fillScreen (screenA, { [&lf] { return &lf.shape; }, [&lf] { return &lf.trigmode; }, [&lf] { return &lf.unipolar; } }, {},
-                            { { [&lf] { return &lf.rate; }, "VITESSE" }, { [&lf] { return &lf.magnitude; }, "QUANTITE" },
-                              { [&lf] { return &lf.deform; }, "FORME" }, { [&lf] { return &lf.start_phase; }, "PHASE" } }, 0, 0, "SORTIE   oscilloscope");
-                fillScreen (screenB, {}, {},
-                            { { [&lf] { return &lf.delay; }, "DELAI" }, { [&lf] { return &lf.attack; }, "ATTAQUE" }, { [&lf] { return &lf.hold; }, "TENUE" },
-                              { [&lf] { return &lf.decay; }, "DECAY" }, { [&lf] { return &lf.sustain; }, "MAINTIEN" }, { [&lf] { return &lf.release; }, "RELACHE" } },
-                            1, -1, {});
+                fillPanel (cols (R, 2, 0), nm + "   //   " + juce::String (lf.shape.get_display()).toUpperCase(),
+                           { [&lf] { return &lf.shape; }, [&lf] { return &lf.trigmode; }, [&lf] { return &lf.unipolar; } }, {},
+                           { { [&lf] { return &lf.rate; }, "VITESSE" }, { [&lf] { return &lf.magnitude; }, "QUANTITE" },
+                             { [&lf] { return &lf.deform; }, "FORME" }, { [&lf] { return &lf.start_phase; }, "PHASE" } }, 0, 0, "SORTIE   oscilloscope");
+                fillPanel (cols (R, 2, 1), nm + "   //   SON ENVELOPPE", {}, {},
+                           { { [&lf] { return &lf.delay; }, "DELAI" }, { [&lf] { return &lf.attack; }, "ATTAQUE" }, { [&lf] { return &lf.hold; }, "TENUE" },
+                             { [&lf] { return &lf.decay; }, "DECAY" }, { [&lf] { return &lf.sustain; }, "MAINTIEN" }, { [&lf] { return &lf.release; }, "RELACHE" } }, 1);
                 break;
             }
             case famFx:
             {
-                setTabs ({ "INSERT 1", "INSERT 2", "GLOBAL 1", "GLOBAL 2" });
+                const auto R = setSubTabs ({ "INSERT 1", "INSERT 2", "GLOBAL 1", "GLOBAL 2" });
                 const int slot = fxSlots[tab[famFx]];
                 auto& fx = proc.patch().fx[slot];
                 shownFxType = fx.type.val.i;
-                std::vector<ParamGetter> combosA { [&fx] { return &fx.type; } }, combosB;
+                std::vector<ParamGetter> combos { [&fx] { return &fx.type; } };
                 std::vector<std::function<bool (int)>> keeps { [] (int t) { return t != fxt_vocoder && t != fxt_audio_input; } };
-                std::vector<KnobDef> knobsA, knobsB;
+                std::vector<KnobDef> knobs;
                 for (int k = 0; k < n_fx_params; ++k)
                 {
                     auto* p = &fx.p[k];
                     if (p->ctrltype == ct_none) continue;
-                    if (p->is_discrete_selection()) (combosA.size() < 4 ? combosA : combosB).push_back ([&fx, k] { return &fx.p[k]; });
-                    else (knobsA.size() < 4 ? knobsA : knobsB).push_back ({ [&fx, k] { return &fx.p[k]; }, frName (p->get_name()) });
+                    if (p->is_discrete_selection()) combos.push_back ([&fx, k] { return &fx.p[k]; });
+                    else knobs.push_back ({ [&fx, k] { return &fx.p[k]; }, frName (p->get_name()) });
                 }
                 const char* names[4] = { "INSERT 1", "INSERT 2", "GLOBAL 1", "GLOBAL 2" };
-                titleA = juce::String (names[tab[famFx]]) + "   //   " + juce::String (fx.type.get_display()).toUpperCase();
-                titleB = juce::String (names[tab[famFx]]) + "   //   SUITE DES REGLAGES";
-                fillScreen (screenA, combosA, keeps, knobsA, 5, 0, "SORTIE   oscilloscope");
-                fillScreen (screenB, combosB, {}, knobsB, 0, knobsB.empty() && combosB.empty() ? 0 : -1, "SORTIE   oscilloscope");
+                fillPanel (R, juce::String (names[tab[famFx]]) + "   //   " + juce::String (fx.type.get_display()).toUpperCase(), combos, keeps, knobs, 5, 0, "SORTIE   oscilloscope");
                 break;
             }
             case famPlay:
-                titleA = "JEU   //   POLYPHONIE ET GLISSE";
-                titleB = "JEU   //   SORTIE DE LA SCENE";
-                fillScreen (screenA, { [&s] { return &s.polymode; } }, {},
-                            { { [&s] { return &s.portamento; }, "GLIDE" }, { [&s] { return &s.pbrange_up; }, "BEND" },
-                              { [&s] { return &s.drift; }, "DERIVE" }, { [&s] { return &s.vca_velsense; }, "VELOCITE" } }, 3, 0, "SORTIE   oscilloscope");
-                fillScreen (screenB, {}, {},
-                            { { [&s] { return &s.pan; }, "PAN" }, { [&s] { return &s.width; }, "LARGEUR" },
-                              { [&s] { return &s.pitch; }, "HAUTEUR" }, { [&s] { return &s.volume; }, "NIVEAU" } }, 4, 0, "SORTIE   oscilloscope");
+                fillPanel (cols (A, 2, 0), "JEU   //   POLYPHONIE ET GLISSE", { [&s] { return &s.polymode; } }, {},
+                           { { [&s] { return &s.portamento; }, "GLIDE" }, { [&s] { return &s.pbrange_up; }, "BEND" },
+                             { [&s] { return &s.drift; }, "DERIVE" }, { [&s] { return &s.vca_velsense; }, "VELOCITE" } }, 3, 0, "SORTIE   oscilloscope");
+                fillPanel (cols (A, 2, 1), "JEU   //   SORTIE DE LA SCENE", {}, {},
+                           { { [&s] { return &s.pan; }, "PAN" }, { [&s] { return &s.width; }, "LARGEUR" },
+                             { [&s] { return &s.pitch; }, "HAUTEUR" }, { [&s] { return &s.volume; }, "NIVEAU" } }, 4, 0, "SORTIE   oscilloscope");
                 break;
             case famSources:
             {
-                titleWide = "SOURCES DE MODULATION   //   glisser sur un potard = brancher   -   clic = armer, puis glisser un potard = quantite";
+                panels.push_back ({ A, "SOURCES   //   glisser sur un potard = brancher   -   clic = armer, puis tourner un potard = quantite", Pal::role (4) });
                 int i = 0;
                 for (auto& sdef : sources())
                 {
                     auto* pl = new SourcePill (*this, sdef);
                     pageComps.add (pl);
-                    addAndMakeVisible (pl);
-                    pl->setBounds (198 + (i % 7) * 114, 98 + (i / 7) * 52, 108, 44);
+                    place (*pl, { A.getX() + 12 + (i % 7) * 132, A.getY() + 28 + (i / 7) * 38, 126, 32 });
                     ++i;
                 }
-                // quelques potards pour brancher sans changer de page
+                for (int m = 0; m < 6; ++m)
+                {
+                    auto* k = new MacroKnob (*this, m);
+                    pageComps.add (k);
+                    place (*k, { A.getX() + 12 + m * 92, A.getY() + 192, 88, 74 });
+                    pageMacros.push_back (k);
+                }
                 auto& f0 = s.filterunit[0];
                 std::vector<KnobDef> quick { { [&f0] { return &f0.cutoff; }, "CUTOFF 1" }, { [&f0] { return &f0.resonance; }, "RESO 1" },
                                              { [&s] { return &s.wsunit.drive; }, "DRIVE" }, { [&s] { return &s.osc[0].pitch; }, "ACCORD 1" },
                                              { [&s] { return &s.level_noise; }, "BRUIT" }, { [&s] { return &s.pan; }, "PAN" },
-                                             { [&s] { return &s.width; }, "LARGEUR" }, { [&s] { return &s.level_o1; }, "OSC 1" } };
+                                             { [&s] { return &s.width; }, "LARGEUR" }, { [&s] { return &s.level_o2; }, "OSC 2" },
+                                             { [&s] { return &s.level_o3; }, "OSC 3" }, { [&s] { return &s.filterunit[1].cutoff; }, "CUTOFF 2" } };
                 for (size_t q = 0; q < quick.size(); ++q)
                 {
                     auto* k = new Knob (*this, quick[q].get, quick[q].label, Pal::role ((int) q % 6));
                     pageComps.add (k);
-                    addAndMakeVisible (k);
-                    k->setBounds (198 + (int) q * 100, 318, 96, 120);
+                    place (*k, { A.getX() + 12 + (int) q * 91, A.getY() + 278, 88, 84 });
                     pageKnobs.push_back (k);
                 }
                 break;
@@ -1115,27 +1329,23 @@ struct MS2Editor::Content : public juce::Component, public juce::DragAndDropCont
             case famBank:
             case famMine:
             {
-                titleWide = family == famBank ? "BANQUE   //   clic = charger   -   fleches haut / bas = ecouter le son suivant"
-                                              : "MES PRESETS   //   SAVE (en haut) pour enregistrer le son actuel";
+                panels.push_back ({ A, family == famBank ? "BANQUE   //   clic = charger   -   fleches haut / bas = ecouter le son suivant"
+                                                         : "MES PRESETS   //   SAVE (en haut) enregistre le son actuel (sans les pistes ni le motif)", Pal::role (0) });
                 browser = new Browser (*this);
                 pageComps.add (browser);
-                addAndMakeVisible (browser);
-                browser->setBounds (wide.reduced (12).withTrimmedTop (24));
+                place (*browser, A.reduced (10).withTrimmedTop (20));
                 browser->setCategory (family == famMine ? "MES PRESETS" : browser->catFilter);
                 if (family == famMine)
                 {
                     auto* b = new juce::TextButton ("OUVRIR LE DOSSIER");
                     pageComps.add (b);
-                    addAndMakeVisible (b);
-                    b->setBounds (wide.getRight() - 170, wide.getY() + 4, 156, 20);
-                    b->onClick = [] { auto d = MS2Processor::getPresetDirectory(); d.createDirectory(); d.startAsProcess(); };
+                    button (*b, { A.getRight() - 170, A.getY() + 4, 156, 18 }, [] { auto d = MS2Processor::getPresetDirectory(); d.createDirectory(); d.startAsProcess(); });
                 }
                 browser->list.grabKeyboardFocus();
                 break;
             }
             default: break;
         }
-        juce::ignoreUnused (role);
         repaint();
     }
 
@@ -1144,9 +1354,9 @@ struct MS2Editor::Content : public juce::Component, public juce::DragAndDropCont
     {
         auto& s = sc();
         bool rebuild = proc.uiRevision.load() != builtRev && family != famBank && family != famMine;
-        if (family == famOsc && s.osc[tab[famOsc]].type.val.i != shownOscType) rebuild = true;
+        if (family == famOsc) for (int o = 0; o < 3; ++o) if (s.osc[o].type.val.i != shownOscType[o]) rebuild = true;
         if (family == famFx && proc.patch().fx[fxSlots[tab[famFx]]].type.val.i != shownFxType) rebuild = true;
-        if (family == famFilter && s.filterunit[tab[famFilter]].type.val.i != shownFilterType) rebuild = true;
+        if (family == famFilter) for (int f = 0; f < 2; ++f) if (s.filterunit[f].type.val.i != shownFilterType[f]) rebuild = true;
         if (rebuild) rebuildPage();
         if ((family == famBank || family == famMine) && proc.uiRevision.load() != builtRev && browser != nullptr)
         {
@@ -1156,8 +1366,7 @@ struct MS2Editor::Content : public juce::Component, public juce::DragAndDropCont
 
         for (auto* k : pageKnobs) k->refresh();
         for (auto* c : pageCombos) c->refresh();
-        for (auto* k : fixedKnobs) k->refresh();
-        for (auto* m : macroKnobs) m->refresh();
+        for (auto* m : pageMacros) m->refresh();
         for (auto* sc2 : screens) sc2->tick();
         headScope->tick();
 
@@ -1170,23 +1379,38 @@ struct MS2Editor::Content : public juce::Component, public juce::DragAndDropCont
             else presetBox.setText (lastPresetName, juce::dontSendNotification);
         }
 
-        // séquenceur
+        // transport, volume
         const bool on = proc.seq.on.load();
-        seqOnBtn.setButtonText (on ? "SEQUENCEUR ON" : "SEQUENCEUR OFF");
-        seqOnBtn.setToggleState (on, juce::dontSendNotification);
+        playBtn.setButtonText (on ? "STOP" : "PLAY");
+        playBtn.setToggleState (on, juce::dontSendNotification);
+        cutBtn.setToggleState (proc.synthCut.load(), juce::dontSendNotification);
+        if (! tempoSlider.isMouseButtonDown()) tempoSlider.setValue (proc.seq.tempo.load(), juce::dontSendNotification);
+        if (! volSlider.isMouseButtonDown()) { volSlider.setValue (proc.getParam01 (&proc.patch().volume), juce::dontSendNotification); volSlider.updateText(); }
+
+        // pistes et bounce
+        const auto msg = proc.pollBounce();
+        if (msg.isNotEmpty()) { bounceMsg = msg; repaint (trackPanel); }
+        const int bst = proc.loops.bState.load();
+        bounceBtn.setButtonText (bst == MS2Loops::armed ? "ATTENTE..." : bst == MS2Loops::recording ? juce::String (juce::roundToInt (proc.loops.bProgress.load() * 100)) + " %" : "BOUNCE");
+        bounceBtn.setToggleState (bst == MS2Loops::armed || bst == MS2Loops::recording, juce::dontSendNotification);
+        for (auto* r : trackRows) r->refresh();
+        if (! loopLevel.isMouseButtonDown()) loopLevel.setValue (proc.loops.masterLevel.load(), juce::dontSendNotification);
+
+        // séquenceur
         recBtn.setToggleState (proc.seq.rec.load(), juce::dontSendNotification);
         barsBox.setSelectedId (proc.seq.bars.load(), juce::dontSendNotification);
         rateBox.setSelectedId (proc.seq.rate.load() + 1, juce::dontSendNotification);
         if (! gateSlider.isMouseButtonDown()) gateSlider.setValue (proc.seq.gate.load() * 100.0, juce::dontSendNotification);
-        if (! tempoSlider.isMouseButtonDown()) tempoSlider.setValue (proc.seq.tempo.load(), juce::dontSendNotification);
+        if (! swingSlider.isMouseButtonDown()) swingSlider.setValue (proc.seq.swing.load(), juce::dontSendNotification);
         const int pat = proc.seq.data.currentPattern();
         for (int p = 0; p < 8; ++p) patBtn[p].setToggleState (p == pat, juce::dontSendNotification);
         if (stepGrid) stepGrid->refresh();
+        if (laneEditor) laneEditor->refresh();
 
         // vumètre
         const float pk = proc.outPeak.exchange (0.0f);
         const float nv = juce::jmax (pk, peakShown * 0.85f);
-        if (std::abs (nv - peakShown) > 0.003f) { peakShown = nv; repaint (outPanel); }
+        if (std::abs (nv - peakShown) > 0.003f) { peakShown = nv; repaint (1226, 8, 48, 32); }
     }
 
     void timerTick()
@@ -1205,10 +1429,13 @@ struct MS2Editor::Content : public juce::Component, public juce::DragAndDropCont
 
     void toggleKeyboard()
     {
-        keyboard->setVisible (! keyboard->isVisible());
-        stepGrid->setVisible (! keyboard->isVisible());
-        keysBtn.setToggleState (keyboard->isVisible(), juce::dontSendNotification);
-        if (keyboard->isVisible()) keyboard->grabKeyboardFocus();
+        const bool show = ! keyboard->isVisible();
+        keyboard->setVisible (show);
+        stepGrid->setVisible (! show);
+        laneEditor->setVisible (! show);
+        for (auto* b : laneBtns) b->setVisible (! show);
+        keysBtn.setToggleState (show, juce::dontSendNotification);
+        if (show) keyboard->grabKeyboardFocus();
     }
 
     //==========================================================================
@@ -1289,94 +1516,65 @@ struct MS2Editor::Content : public juce::Component, public juce::DragAndDropCont
     }
 
     //==========================================================================
+    // Le logo ANKS (celui de MODULAR)
     void drawLogo (juce::Graphics& g)
     {
-        const float cx = 32.0f, cy = 27.0f, rad = 19.0f;
-        juce::Path hex;
-        for (int k = 0; k < 6; ++k)
-        {
-            const float a = juce::MathConstants<float>::pi / 6.0f + (float) k * juce::MathConstants<float>::pi / 3.0f;
-            const float x = cx + std::cos (a) * rad, y = cy + std::sin (a) * rad;
-            if (k == 0) hex.startNewSubPath (x, y); else hex.lineTo (x, y);
-        }
-        hex.closeSubPath();
-        g.setColour (Pal::cyan.withAlpha (0.12f));
-        g.fillPath (hex);
-        g.setColour (Pal::cyan.withAlpha (0.3f));
-        g.strokePath (hex, juce::PathStrokeType (4.0f));
-        g.setColour (Pal::cyan);
-        g.strokePath (hex, juce::PathStrokeType (1.6f));
-        juce::Path chev;
-        chev.startNewSubPath (cx - rad * 0.32f, cy - rad * 0.38f);
-        chev.lineTo (cx + rad * 0.28f, cy);
-        chev.lineTo (cx - rad * 0.32f, cy + rad * 0.38f);
-        g.setColour (Pal::cyan.brighter (0.4f));
-        g.strokePath (chev, juce::PathStrokeType (2.2f));
+        juce::Path mark;
+        mark.startNewSubPath (14, 38); mark.lineTo (29, 6); mark.lineTo (36, 6); mark.lineTo (23, 38); mark.closeSubPath();
+        mark.startNewSubPath (32, 38); mark.lineTo (44, 12); mark.lineTo (58, 38); mark.lineTo (49, 38); mark.lineTo (44, 27); mark.lineTo (40, 38); mark.closeSubPath();
+        mark.applyTransform (juce::AffineTransform::scale (0.95f).translated (-4.0f, 4.0f));
+        g.setColour (juce::Colour (0xffe33d49));
+        g.fillPath (mark);
         g.setColour (Pal::text);
-        g.setFont (Pal::mono (20.0f, true));
-        g.drawText ("MODULE-SXT", 60, 6, 150, 26, juce::Justification::centredLeft, false);
+        g.setFont (Pal::mono (18.0f, true));
+        g.drawText ("MODULE-SXT", 58, 6, 140, 22, juce::Justification::centredLeft, false);
         g.setColour (Pal::dim);
         g.setFont (Pal::mono (8.5f));
-        g.drawText (juce::String ("ANKS LABS  ") + MS2_VERSION_TEXT, 60, 30, 150, 14, juce::Justification::centredLeft, false);
+        g.drawText (juce::String ("ANKS LABS  /  ") + MS2_VERSION_TEXT, 58, 28, 140, 12, juce::Justification::centredLeft, false);
     }
 
     void paint (juce::Graphics& g) override
     {
         g.fillAll (Pal::bg);
-        g.setColour (Pal::grid.withAlpha (0.16f));
+        g.setColour (Pal::grid.withAlpha (0.14f));
         for (int x = 0; x < getWidth(); x += 24) g.drawVerticalLine (x, 0.0f, (float) getHeight());
         for (int y = 0; y < getHeight(); y += 24) g.drawHorizontalLine (y, 0.0f, (float) getWidth());
 
         g.setColour (Pal::panel);
-        g.fillRect (0, 0, getWidth(), 54);
-        g.setColour (Pal::cyan.withAlpha (0.5f));
-        g.fillRect (0, 54, getWidth(), 2);
+        g.fillRect (0, 0, getWidth(), 46);
+        g.setColour (Pal::line);
+        g.fillRect (0, 46, getWidth(), 1);
         drawLogo (g);
 
-        drawPanel (g, famPanel, "FAMILLES", Pal::cyan);
-        const auto col = Pal::role (familyRoles[family]);
-        if (titleWide.isNotEmpty())
-            drawPanel (g, wide, titleWide, col);
-        else
-        {
-            drawPanel (g, screenA, titleA, col);
-            drawPanel (g, screenB, titleB, Pal::role ((familyRoles[family] + 1) % 6));
-        }
-        drawPanel (g, macroPanel, "MACROS", Pal::violet, "sources : MACRO 1..6");
-        drawPanel (g, outPanel, "SORTIE", Pal::cyan);
-        drawPanel (g, seqPanel, "SEQUENCEUR", Pal::teal, proc.seq.on.load() ? "EN LECTURE" : "");
+        drawPanel (g, trackPanel, "PISTES   //   BOUCLES ET BOUNCE", Pal::violet);
+        for (auto& p : panels) drawPanel (g, p.r, p.title, p.col);
+        drawPanel (g, seqPanel, "SEQUENCEUR", Pal::teal, proc.seq.on.load() ? "EN LECTURE" : "clic = pas   glisser = note   clic droit = effacer");
 
-        // vumètre de sortie
+        // vumètre (deux barres) à droite de l'en-tête
         {
-            const int segs = 16;
             const float db = juce::Decibels::gainToDecibels (peakShown, -60.0f);
             const float lvl = juce::jlimit (0.0f, 1.0f, (db + 60.0f) / 66.0f);
+            const int segs = 12;
             for (int i = 0; i < segs; ++i)
             {
                 const bool lit = (float) i / segs < lvl;
-                const auto c = i >= segs - 2 ? juce::Colours::red.withAlpha (0.9f) : i >= segs - 5 ? Pal::violet : Pal::cyan;
+                const auto c = i >= segs - 1 ? juce::Colour (0xffe33d49) : i >= segs - 4 ? Pal::violet : Pal::cyan;
                 g.setColour (lit ? c : Pal::line.withAlpha (0.6f));
-                g.fillRect (1204, 452 - i * 9, 52, 7);
+                g.fillRect (1228 + (i % 6) * 7, i < 6 ? 30 : 16, 5, 10);
             }
         }
-        // libellés du séquenceur
+        // message du bounce
         g.setColour (Pal::dim);
-        g.setFont (Pal::mono (10.0f, true));
-        g.drawText ("GATE", 18, 600, 46, 22, juce::Justification::centredLeft);
-        g.drawText ("TEMPO", 18, 626, 46, 22, juce::Justification::centredLeft);
-        g.setColour (Pal::text);
         g.setFont (Pal::mono (10.0f));
-        g.drawText (juce::String (juce::roundToInt (proc.seq.gate.load() * 100)) + "%", 136, 600, 40, 22, juce::Justification::centredRight);
-        g.drawText (juce::String (juce::roundToInt (proc.seq.tempo.load())), 136, 626, 40, 22, juce::Justification::centredRight);
-        g.setColour (Pal::dim);
-        g.drawText ("MOTIF", 770, 490, 46, 20, juce::Justification::centredRight);
-        g.drawText ("voie MOD -> source SEQ MOD", 184, 490, 300, 20, juce::Justification::centredLeft);
+        g.drawFittedText (bounceMsg.isNotEmpty() ? bounceMsg : "BOUNCE : le synthe (sans les pistes) vers la 1re piste vide, a la mesure suivante",
+                          16, 388, 300, 24, juce::Justification::centredLeft, 2, 0.8f);
+        g.drawText ("VOIE", 332, 580, 26, 18, juce::Justification::centredLeft);
 
         if (flash.isNotEmpty())
         {
             g.setColour (Pal::cyan);
-            g.setFont (Pal::mono (11.0f, true));
-            g.drawText (flash, 244, 41, 266, 13, juce::Justification::centred);
+            g.setFont (Pal::mono (10.0f, true));
+            g.drawText (flash, 228, 36, 258, 10, juce::Justification::centred);
         }
     }
 };

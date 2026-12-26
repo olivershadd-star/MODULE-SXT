@@ -8,6 +8,7 @@
 #include <juce_audio_utils/juce_audio_utils.h>
 #include "SurgeSynthesizer.h"
 #include "MS2Sequencer.h"
+#include "MS2Loops.h"
 #include <map>
 #include <array>
 
@@ -121,6 +122,17 @@ public:
     // Verrou du moteur : pris par l'audio à chaque bloc (sans attendre) et par l'interface pour un changement de son
     juce::CriticalSection engineLock;
 
+    // 8 pistes d'accompagnement + bounce du synthé (comme MODULAR)
+    MS2Loops loops;
+    std::atomic<bool> synthCut { false };                         // COUPER SYNTHÉ : on n'entend que les pistes
+    std::atomic<int> tracksRevision { 0 };
+    juce::AudioFormatManager formats;
+    bool loadTrackFile (int i, const juce::File& f, bool estimateBars = true);
+    void clearTrack (int i);
+    juce::String armBounce (int bars);                            // second appel = annuler
+    juce::String pollBounce();                                    // à appeler par l'interface : finit un bounce prêt
+    static juce::File getBounceDirectory();
+
     // Oscilloscope et niveau de sortie (lus par l'interface)
     static constexpr int scopeSize = 4096;
     std::array<float, scopeSize> scope {};
@@ -135,8 +147,9 @@ private:
     void loadRawAsync (const juce::MemoryBlock& raw);
     void setParam01Raw (Parameter* p, float v01);
     juce::MidiBuffer pendingMidi;            // chargement d'un état Surge, sûr pendant la lecture
-    juce::MemoryBlock makeState();
-    bool applyState (const void* data, int size, bool keepName);
+    juce::MemoryBlock makeState (bool full);                    // full : avec le motif du séquenceur et les pistes (projet)
+    bool applyState (const void* data, int size, bool keepName, bool full);
+    float synthGain = 1.0f;
     void setPresetName (const juce::String& n, int idx)
     {
         { const juce::ScopedLock sl (nameLock); presetName = n; }

@@ -1,6 +1,6 @@
 # MODULE-SXT — Mode d'emploi
 
-*MODULE-SXT par ANKS Labs, version 1.1.x. Le moteur de Surge XT, avec l'interface des machines ANKS Labs, un séquenceur et 250 presets Surge choisis.*
+*MODULE-SXT par ANKS Labs, version 1.2.x. Le moteur de Surge XT, avec l'interface des machines ANKS Labs, un séquenceur et 250 presets Surge choisis.*
 
 ---
 
@@ -18,13 +18,22 @@
 
 | Zone | Contenu |
 |---|---|
-| En-tête | `<` **liste des presets** (rangée par famille) `>`, **BANQUE**, **SAVE**, **VARIER**, **CLAVIER**, un petit oscilloscope, la **règle de couleur** (glisser pour changer la teinte de toute l'interface) |
-| Gauche : FAMILLES | une page par famille : **OSC, MIXEUR, FILTRES, ENV, LFO, EFFETS, JEU, SOURCES, BANQUE, MES PRESETS** |
-| Centre | la page choisie, en deux écrans ; les onglets en haut choisissent l'oscillateur, le filtre, le LFO ou l'effet |
-| Droite | **MACROS** (1 à 6) et **SORTIE** (volume, vumètre) |
-| Bas | le **SÉQUENCEUR**, toujours visible : on peut changer de son pendant qu'il joue |
+| En-tête | logo, `<` **liste des presets** (rangée par famille) `>`, **BANQUE**, **SAVE**, **VARIER**, **PLAY / STOP**, **tempo**, **COUPER SYNTHE**, oscilloscope, **VOLUME**, vumètre |
+| Gauche : PISTES | les **8 pistes d'accompagnement** et le **BOUNCE** |
+| Centre | le synthé ; les onglets en haut choisissent la famille : **OSC, MIXEUR, FILTRES, ENV, LFO, EFFETS, JEU, SOURCES, BANQUE, MES PRESETS** |
+| Bas | le **SÉQUENCEUR** : il continue de jouer quand tu changes de son |
 
-La fenêtre s'ouvre à une taille qui tient dans ton écran. Tu peux l'agrandir ou la réduire en tirant le coin en bas à droite : tout garde ses proportions.
+La fenêtre s'ouvre à une taille qui tient dans ton écran. Tu peux l'agrandir ou la réduire en tirant le coin en bas à droite.
+
+## 2 bis. Pistes d'accompagnement et bounce
+
+- **Clic sur « vide - charger »** : choisis une boucle (WAV, AIFF, FLAC, jusqu'à 60 secondes). Sa longueur en mesures est estimée d'après sa durée et le tempo ; corrige-la dans la liste (1, 2, 4, 8, 16 m) si besoin. Clic sur le nom d'une piste pleine : charger un autre fichier, montrer le fichier, vider.
+- Les pistes jouent avec **PLAY**, calées sur le tempo. À un autre tempo que celui d'origine, la boucle est accélérée ou ralentie (sa hauteur suit, comme sur un vieux sampler).
+- **M** : muet. **S** : solo (on peut en mettre plusieurs). Réglette : niveau de la piste. **X** : vider. **NIVEAU DES PISTES** : toutes les pistes ensemble.
+- **BOUNCE** : choisis la durée (1, 2, 4 ou 8 mesures) puis clic. La 1re piste vide est réservée. Si la lecture tourne, la capture part au **début de la mesure suivante** ; sinon, appuie sur PLAY. Le synthé est capturé avec ses effets, **jamais les pistes**. À la fin, la boucle arrive dans la piste et un **WAV** est enregistré dans `Documents\ANKS Labs\MODULE-SXT\Bounces` (bouton **DOSSIER**). Re-clic sur BOUNCE : annule.
+- Arrêter la lecture, changer le tempo ou couper le synthé pendant la capture l'abandonne : rien n'est écrasé.
+- **COUPER SYNTHE** (en haut) : on n'entend plus que les pistes, le séquenceur continue. Pratique pour préparer le son suivant.
+- Les pistes sont enregistrées avec le **projet Ableton** (par leurs fichiers WAV), pas dans les presets.
 
 Le moteur est celui de Surge XT : c'est la « scène A » de Surge qui joue. Tous ses réglages sont aussi visibles par Ableton (automation).
 
@@ -106,13 +115,14 @@ Quatre emplacements : **INSERT 1**, **INSERT 2** (sur le son du synthé) et **GL
 
 ## 9. Séquenceur
 
-Le séquenceur est en bas, toujours visible. La grille fait jusqu'à 4 mesures de 16 pas. **Il continue de jouer quand tu changes de son** : c'est fait pour écouter les presets sur une boucle.
+Le séquenceur est en bas. La grille fait jusqu'à 4 mesures de 16 pas. **Il continue de jouer quand tu changes de son** : c'est fait pour écouter les presets sur une boucle.
 
 - **Clic** sur un pas : l'allume ou l'éteint. **Glisser vers le haut / le bas** (ou molette) : change la note. **Clic droit** : efface.
-- **SEQUENCEUR ON / OFF** lance ou arrête la lecture (calée sur Ableton quand il joue, sinon sur son tempo libre). **REC** : les notes jouées s'écrivent sur le pas le plus proche.
-- Listes : longueur (**1 à 4 mesures**) et vitesse (**1/8, 1/16, 1/32**). **MOTIF 1 à 8** : les 8 motifs ; **<< >>** : décale le motif.
-- **GATE** : durée des notes ; **TEMPO** : tempo libre (quand Ableton ne joue pas).
-- **CLAVIER** (en haut) remplace la grille par un clavier à jouer à la souris.
+- **PLAY / STOP** et le **tempo** sont en haut (calés sur Ableton quand il joue). **REC** : les notes jouées s'écrivent sur le pas le plus proche.
+- Listes : longueur (**1 à 4 mesures**) et vitesse (**1/8, 1/16, 1/32**). **1 à 8** : les 8 motifs ; **<< >>** : décale le motif ; **EFFACER** : vide le motif.
+- **GATE** : durée des notes ; **SWING** : retarde un pas sur deux (50 % = droit).
+- **Les voies** (sous la grille) : choisis **NOTE, VELO, DUREE, PROBA, GLISSE, MOD, DECALAGE, REPETE** ou **CONDITION**, puis dessine les valeurs des 64 pas à la souris (clic droit = valeur de départ). **DECALAGE** avance ou retarde un pas (jusqu'à un demi-pas). **REPETE** rejoue la note 1 à 8 fois dans le pas. **CONDITION** : TOUJOURS, 1:2 (un tour sur deux), 2:2, 1:3 … 4:4, 1ER (seulement au premier tour), PAS 1ER.
+- **CLAVIER** remplace la grille par un clavier à jouer à la souris.
 - La voie **MOD** du séquenceur pilote la source **SEQ MOD** (macro 8).
 
 ---
@@ -122,7 +132,7 @@ Le séquenceur est en bas, toujours visible. La grille fait jusqu'à 4 mesures d
 - **Les presets** : **Init** (un oscillateur Classic, point de départ), puis **250 sons de Surge XT** choisis pour la techno, l'indus, l'électro, l'EBM, l'ambient et l'IDM, rangés en 8 familles. Ils sont **dans le programme** (application autonome et VST3) : rien à copier. Ils sonnent comme dans Surge, puisque c'est le même moteur.
 - **Trois façons de les parcourir** : la **liste en haut** (rangée par famille), les flèches `<` `>`, et la page **BANQUE** : boutons de famille, recherche par nom ou par auteur, clic pour charger, **flèches haut / bas du clavier** pour écouter le son suivant.
 - Certains utilisent les deux scènes de Surge (deux sons superposés) : ils jouent normalement, mais l'interface ne montre que le premier.
-- **SAVE** enregistre le son actuel. Page **MES PRESETS** : tes sons, et le bouton pour ouvrir leur dossier (Documents\ANKS Labs\MODULE-SXT\Presets).
+- **SAVE** enregistre le son actuel (sans le motif du séquenceur ni les pistes). Page **MES PRESETS** : tes sons, et le bouton pour ouvrir leur dossier (Documents\ANKS Labs\MODULE-SXT\Presets).
 
 ---
 

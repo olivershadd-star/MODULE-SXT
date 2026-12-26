@@ -15,7 +15,8 @@
 MODULE-SXT est pensé pour l'électro, la techno et l'industriel : basses, textures, nappes, sons robotiques ou malsains. Il tourne sur le moteur de **Surge XT** :
 
 - **Trois oscillateurs** de Surge (Classic, Modern, Wavetable, Window, Sine, FM2, FM3, S&H, Alias, Twist), **deux filtres** parmi plus de 30 modèles, **plus de 40 saturations**, **12 LFO** (dont MSEG), **4 emplacements d'effets** parmi une trentaine (Nimbus, Combulator, Treemonster, Bonsai, réverbes, delays…).
-- **L'interface des machines ANKS Labs** : familles à gauche, deux écrans au centre, macros et sortie à droite, séquenceur en bas. La fenêtre tient dans l'écran et se redimensionne.
+- **8 pistes d'accompagnement** (boucles WAV calées sur le tempo, M / S / niveau) et le **BOUNCE** du synthé vers une piste vide, comme dans MODULAR. Chaque bounce est aussi enregistré en WAV.
+- **L'interface des machines ANKS Labs** : pistes à gauche, synthé au centre (familles en onglets), séquenceur en bas. La fenêtre tient dans l'écran et se redimensionne.
 - **Une BANQUE pour voyager dans les sons** : familles, recherche, flèches haut / bas pour écouter le suivant. Le séquenceur continue de jouer quand on change de son.
 - **Un séquenceur** (jusqu'à 64 pas, 8 motifs, voie MOD) et le clavier à l'écran.
 - **250 presets de Surge XT** choisis pour la techno, l'indus, l'électro, l'EBM, l'ambient et l'IDM, rangés en 8 familles, **dans le programme** : l'application autonome les a, rien à copier. Ils sonnent comme dans Surge, puisque c'est le même moteur.
@@ -47,7 +48,8 @@ Clique sur le bouton vert **Télécharger** en haut de cette page. Dans « Asset
 | **ENVELOPPES / JEU** | Volume et filtre ; poly / mono, glide, bend, dérive, vélocité, largeur. |
 | **LFO / SOURCES** | 6 LFO par note + 6 LFO de scène (formes, MSEG, enveloppe…), 28 sources à brancher sur les potards (clic droit), 6 macros. |
 | **EFFETS** | 2 inserts + 2 globaux, une trentaine de types. |
-| **SEQUENCEUR** | 16 à 64 pas, 8 motifs, REC, voie MOD ; toujours visible, il continue quand on change de son. |
+| **PISTES** | 8 boucles WAV / AIFF / FLAC calées sur le tempo (1 à 16 mesures), M, S, niveau ; BOUNCE du synthé (1, 2, 4, 8 mesures) vers la 1re piste vide ; COUPER SYNTHE. |
+| **SEQUENCEUR** | 16 à 64 pas, 8 motifs, REC, swing ; par pas : note, vélocité, durée, probabilité, glisse, MOD, décalage, répétition, condition. Il continue quand on change de son. |
 | **BANQUE** | Les 250 sons par famille, recherche, flèches haut / bas pour écouter le suivant. |
 
 Tous les réglages du moteur sont automatisables dans Ableton.
@@ -56,6 +58,7 @@ Tous les réglages du moteur sont automatisables dans Ableton.
 
 | Version | Contenu |
 |---|---|
+| **1.2.0** | **8 pistes d'accompagnement + BOUNCE** (comme MODULAR), **COUPER SYNTHE**, **PLAY / STOP et tempo** en haut. **Séquenceur** : swing, décalage, répétitions et conditions par pas, éditeur des voies. **Interface resserrée** : logo ANKS, familles en onglets, petits potards, les 3 oscillateurs côte à côte, plus de bande de couleur. Les presets (SAVE) ne contiennent plus le motif ni les pistes ; le projet Ableton, si. |
 | **1.1.2** | **Oscillateurs 2 et 3** : ils étaient coupés dans le mixeur (réglage de départ de Surge). L'interrupteur **ACTIF / COUPE** est maintenant sur la page de chaque oscillateur, et toucher un niveau rallume la source coupée. L'Init a ses 3 oscillateurs actifs. |
 | **1.1.1** | **Corrections** : plus de plantage quand on change de son pendant que le séquenceur joue, et le séquenceur ne s'arrête plus. **Nouvelle interface** sur le modèle des machines ANKS Labs (familles, deux écrans, macros, sortie, séquenceur toujours visible), qui tient dans l'écran. **BANQUE** : familles, recherche, flèches pour écouter. |
 | **1.1.0** | **Moteur Surge seul** : l'oscillateur MS2 et tous les anciens sons MS sont retirés. **250 presets Surge** choisis (8 familles), rangés **dans le programme** : l'application autonome les a. |

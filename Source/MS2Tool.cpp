@@ -72,7 +72,7 @@ static int snap (const juce::String& dir)
     std::unique_ptr<juce::AudioProcessorEditor> ed (proc.createEditor());
     auto* e = dynamic_cast<MS2Editor*> (ed.get());
     e->setScale (1.0f);
-    const std::pair<int, const char*> pages[] = { { 0, "cockpit.png" }, { 2, "filtres.png" }, { 8, "banque.png" } };
+    const std::pair<int, const char*> pages[] = { { 0, "cockpit.png" }, { 2, "filtres.png" }, { 7, "sources.png" }, { 8, "banque.png" } };
     for (auto& pg : pages)
     {
         e->showPageForSnapshot (pg.first);
@@ -127,11 +127,51 @@ static int stress()
     return 0;
 }
 
+// Essai du bounce : le séquenceur joue, on capture 1 mesure vers la piste 1, puis on écoute la piste seule
+static int bounceTest()
+{
+    MS2Processor proc;
+    proc.setRateAndBufferSizeDetails (48000.0, 256);
+    proc.prepareToPlay (48000.0, 256);
+    if (! MS2Processor::library().empty()) proc.loadLibraryPreset (0);
+    juce::AudioBuffer<float> buf (2, 256);
+    juce::MidiBuffer midi;
+    auto run = [&] (int blocks, float& peak)
+    {
+        peak = 0.0f;
+        for (int b = 0; b < blocks; ++b) { midi.clear(); proc.processBlock (buf, midi); peak = juce::jmax (peak, buf.getMagnitude (0, 256)); }
+    };
+    float pk = 0.0f;
+    std::printf ("%s\n", proc.armBounce (1).toRawUTF8());
+    proc.seq.on = true;
+    run (200, pk);                                          // 1 mesure a 120 BPM = 2 s = 375 blocs
+    std::printf ("pendant le bounce : %d %% , pic %.3f\n", juce::roundToInt (proc.loops.bProgress.load() * 100), pk);
+    run (250, pk);
+    std::printf ("%s\n", proc.pollBounce().toRawUTF8());
+    const auto& t = proc.loops.tracks[0];
+    std::printf ("piste 1 : %s, %d echantillons, %d mesure(s), fichier %s\n", t.name.toRawUTF8(), t.audio.getNumSamples(), t.bars, t.file.getFileName().toRawUTF8());
+    proc.synthCut = true;
+    run (400, pk);
+    std::printf ("synthe coupe, piste seule : pic %.3f %s\n", pk, pk > 0.01f ? "OK" : "SILENCE");
+    proc.loops.tracks[0].mute = true;
+    run (20, pk);
+    run (100, pk);
+    std::printf ("piste muette : pic %.4f %s\n", pk, pk < 0.001f ? "OK" : "PROBLEME");
+    proc.loops.tracks[0].mute = false;
+    juce::MemoryBlock st;
+    proc.getStateInformation (st);
+    MS2Processor other;
+    other.setStateInformation (st.getData(), (int) st.getSize());
+    std::printf ("projet rouvert : piste 1 = %s (%d echantillons)\n", other.loops.tracks[0].name.toRawUTF8(), other.loops.tracks[0].audio.getNumSamples());
+    return 0;
+}
+
 int main (int argc, char** argv)
 {
     juce::ScopedJuceInitialiser_GUI init;
     const juce::String mode = argc > 1 ? argv[1] : "check";
     if (mode == "stress") return stress();
+    if (mode == "bounce") return bounceTest();
     if (mode == "snap") return snap (argc > 2 ? argv[2] : "snaps");
     if (mode == "surge") return check (true);
     return check (false);
