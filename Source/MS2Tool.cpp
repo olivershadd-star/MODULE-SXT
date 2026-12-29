@@ -84,7 +84,105 @@ static int snap (const juce::String& dir)
         png.writeImageToStream (img, os);
         std::printf ("%s %dx%d\n", f.getFileName().toRawUTF8(), img.getWidth(), img.getHeight());
     }
+    auto shot = [&] (const char* name)
+    {
+        auto img = e->createComponentSnapshot (e->getLocalBounds(), true, 2.0f);
+        juce::PNGImageFormat png;
+        auto f = out.getChildFile (name);
+        f.deleteFile();
+        juce::FileOutputStream os (f);
+        png.writeImageToStream (img, os);
+        std::printf ("%s %dx%d\n", name, img.getWidth(), img.getHeight());
+    };
+    e->showPageForSnapshot (0);
+    e->showKinetaktForSnapshot (true);
+    for (int i = 0; i < 3; ++i) e->tickForTest();
+    shot ("kinetakt.png");
+    e->showKinetaktForSnapshot (false);
     return 0;
+}
+
+// Kinétakt et macros : notes du synthé, boucle déclenchée par un pas, LFO d'une macro, sauvegarde
+static int seqTest()
+{
+    MS2Processor proc;
+    proc.setRateAndBufferSizeDetails (48000.0, 256);
+    proc.prepareToPlay (48000.0, 256);
+    if (! MS2Processor::library().empty()) proc.loadLibraryPreset (0);
+    juce::AudioBuffer<float> buf (2, 256);
+    juce::MidiBuffer midi;
+    auto run = [&] (int blocks)
+    {
+        float peak = 0.0f;
+        for (int b = 0; b < blocks; ++b) { midi.clear(); proc.processBlock (buf, midi); peak = juce::jmax (peak, buf.getMagnitude (0, 256)); }
+        return peak;
+    };
+    int ok = 0, bad = 0;
+    auto check = [&] (bool c, const char* what) { std::printf ("%s : %s\n", what, c ? "OK" : "PROBLEME"); (c ? ok : bad)++; };
+    const auto steps = proc.synthStepsOn();
+    int on = 0; for (bool b : steps) on += b ? 1 : 0;
+    check (on > 0, "motif de depart dans la piste 16");
+    check (run (40) < 0.001f, "a l'arret : silence");
+    proc.seq.on = true;
+    check (run (400) > 0.01f, "PLAY : le synthe joue les pas de Kinetakt");
+    proc.seq.on = false;
+    run (200);
+    for (int i = 0; i < 64; ++i) if (steps[(size_t) i]) proc.synthStripToggle (i);
+    proc.seq.on = true;
+    check (run (400) < 0.001f, "piste 16 videe : silence");
+    proc.seq.on = false;
+    run (50);
+
+    // une boucle (un clic de 20 ms) sur la piste 1, déclenchée par le pas 1
+    {
+        juce::File f = juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("sxt-test-clic.wav");
+        f.deleteFile();
+        juce::AudioBuffer<float> clic (1, 48000);
+        clic.clear();
+        for (int i = 0; i < 960; ++i) clic.setSample (0, i, 0.5f * std::sin (i * 0.2f));
+        juce::WavAudioFormat wav;
+        std::unique_ptr<juce::AudioFormatWriter> w (wav.createWriterFor (new juce::FileOutputStream (f), 48000.0, 1, 24, {}, 0));
+        w->writeFromAudioSampleBuffer (clic, 0, clic.getNumSamples());
+        w.reset();
+        check (proc.loadTrackFile (0, f), "boucle chargee sur la piste 1");
+        proc.kinetakt.trigToggle (0, 0);
+        proc.synthCut = true;
+        proc.seq.on = true;
+        check (run (200) > 0.1f, "le pas 1 de la piste 1 declenche la boucle");
+        proc.seq.on = false;
+        proc.synthCut = false;
+        run (50);
+    }
+
+    // macro 1 en LFO : la sortie bouge
+    {
+        auto m = proc.macroInfo (0).settings;
+        m.mode = 1; m.sync = false; m.hz = 4; m.depth = 1;
+        proc.setMacro (0, m);
+        proc.macroParam (0)->setValueNotifyingHost (1.0f);        // en LFO, le potard = quantite
+        float lo = 1, hi = 0;
+        for (int i = 0; i < 40; ++i) { run (5); const float v = proc.macroInfo (0).output; lo = juce::jmin (lo, v); hi = juce::jmax (hi, v); }
+        check (hi - lo > 0.3f, "macro 1 en LFO : la sortie bouge");
+        m.mode = 0; m.low = 0.2; m.high = 0.4;
+        proc.setMacro (0, m);
+        proc.macroParam (0)->setValueNotifyingHost (1.0f);
+        run (10);
+        check (std::abs (proc.macroInfo (0).output - 0.4f) < 0.02f, "macro 1 manuelle : Max respecte");
+    }
+
+    // sauvegarde du projet
+    {
+        juce::MemoryBlock st;
+        proc.getStateInformation (st);
+        MS2Processor other;
+        other.setStateInformation (st.getData(), (int) st.getSize());
+        const auto& a = proc.kinetakt.modularProject(), & b = other.kinetakt.modularProject();
+        check (b.patterns[(size_t) b.sequence].tracks[0].steps[0].trig == a.patterns[(size_t) a.sequence].tracks[0].steps[0].trig
+               && b.patterns[(size_t) b.sequence].tracks[0].steps[0].trig, "projet rouvert : pas de Kinetakt");
+        check (std::abs (other.macroInfo (0).settings.high - 0.4) < 0.001, "projet rouvert : reglages des macros");
+    }
+    std::printf ("%d OK, %d probleme(s)\n", ok, bad);
+    return bad == 0 ? 0 : 1;
 }
 
 // Essai de solidité : le son tourne (séquenceur en marche) pendant qu'on change de son et de page très vite
@@ -172,6 +270,7 @@ int main (int argc, char** argv)
     const juce::String mode = argc > 1 ? argv[1] : "check";
     if (mode == "stress") return stress();
     if (mode == "bounce") return bounceTest();
+    if (mode == "seq") return seqTest();
     if (mode == "snap") return snap (argc > 2 ? argv[2] : "snaps");
     if (mode == "surge") return check (true);
     return check (false);

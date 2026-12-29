@@ -12,9 +12,18 @@ index 5516f9a..fd66296 100644
      # MSVC-only warnings, Clang-cl silently ignores these
      /wd4244   # float to double
 diff --git a/src/CMakeLists.txt b/src/CMakeLists.txt
-index 31bee8d..c6c3746 100644
+index 31bee8d..bb7c5a3 100644
 --- a/src/CMakeLists.txt
 +++ b/src/CMakeLists.txt
+@@ -60,7 +60,7 @@ target_compile_definitions(surge-juce INTERFACE
+   JUCE_DISPLAY_SPLASH_SCREEN=0
+   JUCE_REPORT_APP_USAGE=0
+ 
+-  JUCE_MODAL_LOOPS_PERMITTED=0
++  JUCE_MODAL_LOOPS_PERMITTED=1
+ 
+   JUCE_COREGRAPHICS_DRAW_ASYNC=1
+ 
 @@ -161,6 +161,6 @@ if(SURGE_BUILD_FX AND SURGE_BUILD_XT AND NOT CMAKE_CROSSCOMPILING)
    surge_make_installers()
  endif()

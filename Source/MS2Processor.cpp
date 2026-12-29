@@ -60,12 +60,8 @@ MS2MacroParam::MS2MacroParam (MS2Processor& pr, int i)
       proc (pr), index (i)
 {
 }
-float MS2MacroParam::getValue() const { return proc.surge->getMacroParameterTarget01 (index); }
-void MS2MacroParam::setValue (float v)
-{
-    if (v != getValue())
-        proc.surge->setMacroParameter01 (index, v);
-}
+float MS2MacroParam::getValue() const { return manual.load(); }
+void MS2MacroParam::setValue (float v) { manual.store (juce::jlimit (0.0f, 1.0f, v)); }
 
 //==============================================================================
 MS2Processor::MS2Processor()
@@ -101,9 +97,14 @@ MS2Processor::MS2Processor()
 
     factoryCache.resize ((size_t) getNumFactoryPresets());
     loadFactoryPreset (0);
+
+    seqMidi.ensureSize (32768);
+    workMidi.ensureSize (32768);
+    initKinetakt();
+    startTimerHz (30);
 }
 
-MS2Processor::~MS2Processor() = default;
+MS2Processor::~MS2Processor() { stopTimer(); }
 
 bool MS2Processor::isBusesLayoutSupported (const BusesLayout& l) const
 {
@@ -114,6 +115,9 @@ void MS2Processor::prepareToPlay (double sampleRate, int)
 {
     surge->setSamplerate ((float) sampleRate);
     seq.reset();
+    kinetaktPlayer.reset();
+    seqHeld.fill (false);
+    loops.stopSequence();
 }
 
 juce::AudioProcessorEditor* MS2Processor::createEditor() { return new MS2Editor (*this); }
@@ -157,9 +161,65 @@ void MS2Processor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuf
         buffer.clear();
         return;
     }
-    seq.generate (midi, n, getSampleRate(), getPlayHead());
-    if (seq.on.load())
-        surge->setMacroParameter01 (7, seq.mod.load());
+    // --- Kinétakt : pistes 1 à 8 (boucles) et piste 16 (synthé) ; transport PLAY / tempo de MODULE-SXT
+    const double sr = getSampleRate();
+    const bool play = seq.on.load();
+    const double bpm = juce::jlimit (20.0, 400.0, (double) seq.tempo.load());
+    kinetaktAudio = &kinetaktExchange.read();
+    const double beatStart = play ? kinetaktPlayer.playPosition() : 0.0;
+    {
+        // notes et contrôleurs entrants : LIVE REC, CC des macros, notes vers une piste de boucle
+        workMidi.clear();
+        for (const auto meta : midi)
+        {
+            const auto m = meta.getMessage();
+            kinetaktMidiBeat = beatStart + meta.samplePosition * bpm / (60.0 * sr);
+            recordSequenceMidi (m);
+            if (routeSequenceMidi (m, meta.samplePosition)) continue;
+            bool learned = false;
+            if (m.isController())
+                for (const auto& d : macroDrivers)
+                    learned = learned || (d.cc == m.getControllerNumber() && (d.channel == 0 || d.channel == m.getChannel()));
+            if (! learned || midiLearn.load() >= 0) workMidi.addEvent (m, meta.samplePosition);
+        }
+        processMacros (midi, play, beatStart, n);
+
+        seqMidi.clear();
+        configureSequenceLoops (kinetaktPlayer.currentSequence());
+        for (int base = 0; base < n; base += 1024)
+        {
+            const int count = juce::jmin (1024, n - base);
+            int used = 0;
+            auto sink = [&] (anks::kinetakt::Event e) { if (used < (int) kinetaktEvents.size()) kinetaktEvents[(size_t) used++] = e; };
+            kinetaktPlayer.process (*kinetaktAudio, count, sr, bpm, play, 48, sink);
+            while (liveRead.load() != liveWrite.load() && used < (int) kinetaktEvents.size())
+            {
+                const unsigned at = liveRead.load();
+                kinetaktEvents[(size_t) used++] = kinetaktLive[at % kinetaktLive.size()].event;
+                liveRead.store (at + 1);
+            }
+            std::sort (kinetaktEvents.begin(), kinetaktEvents.begin() + used, [] (const auto& a, const auto& b)
+            {
+                if (a.offset != b.offset) return a.offset < b.offset;
+                return a.kind == b.kind ? a.serial < b.serial : a.kind < b.kind;
+            });
+            for (int e = 0; e < used; ++e)
+            {
+                auto ev = kinetaktEvents[(size_t) e];
+                ev.offset = juce::jlimit (0, n - 1, base + ev.offset);
+                applySequenceEvent (ev, seqMidi);
+            }
+        }
+        kinetaktSelectionSeen.store (kinetaktAudio->selection);
+        kinetaktSequence.store (kinetaktPlayer.currentSequence());
+        kinetaktSongPosition.store (kinetaktPlayer.currentSongPosition());
+        kinetaktFinished.store (kinetaktPlayer.songFinished);
+        for (int t = 0; t < 16; ++t)
+            kinetaktHeads[(size_t) t].store (play ? kinetaktPlayer.playhead (*kinetaktAudio, t) : -1);
+        transportBeat.store (play ? (float) beatStart : -1.0f);
+        workMidi.addEvents (seqMidi, 0, -1, 0);
+        midi.swapWith (workMidi);
+    }
 
     auto it = midi.cbegin();
     auto applyMidi = [this] (const juce::MidiMessage& m)
@@ -208,13 +268,12 @@ void MS2Processor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuf
 
     // bounce (le synthé seul, avec ses effets), COUPER SYNTHÉ, puis les pistes d'accompagnement
     {
-        const double sr = getSampleRate();
         if (synthCut.load() && loops.bState.load() != MS2Loops::idle && loops.bState.load() != MS2Loops::ready)
         {
             loops.abortReason = "le synthe est coupe";
             loops.bState = MS2Loops::aborted;
         }
-        loops.capture (outL, outR, n, seq.blockPpq, seq.blockBpm, sr, seq.blockPlaying);
+        loops.capture (outL, outR, n, beatStart, bpm, sr, play);
         const float target = synthCut.load() ? 0.0f : 1.0f;
         const float fade = (float) (1.0 - std::exp (-1.0 / (0.005 * sr)));
         for (int i = 0; i < n; ++i)
@@ -223,7 +282,7 @@ void MS2Processor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuf
             outL[i] *= synthGain;
             if (outR != nullptr) outR[i] *= synthGain;
         }
-        loops.render (outL, outR, n, seq.blockPpq, seq.blockBpm, sr, seq.blockPlaying);
+        loops.render (outL, outR, n, beatStart, bpm, sr, play);
     }
 
     // oscilloscope et niveau de sortie pour l'interface
@@ -353,6 +412,9 @@ void MS2Processor::loadRawAsync (const juce::MemoryBlock& raw)
         surge->refresh_editor = false;
         ++uiRevision;
     }
+    // les potards des macros reprennent la position enregistrée dans le son
+    for (int i = 0; i < (int) macros.size(); ++i)
+        macros[(size_t) i]->setValueNotifyingHost (surge->getMacroParameterTarget01 (i));
     updateHostDisplay();
 }
 
@@ -363,6 +425,7 @@ void MS2Processor::loadFactoryPreset (int i)
     auto& cached = factoryCache[(size_t) i];
     if (cached.isEmpty())
         cached = buildFactoryPreset (i);
+    resetMacroDrivers();
     loadRawAsync (cached);
     setPresetName (getFactoryPresetName (i), i);
 }
@@ -470,6 +533,7 @@ void MS2Processor::loadLibraryPreset (int i)
     const auto size = (size_t) be32 (56);
     if (size == 0 || 60 + size > mb.getSize())
         return;
+    resetMacroDrivers();
     loadRawAsync (juce::MemoryBlock (d + 60, size));
     setPresetName (lib[(size_t) i].name, getNumFactoryPresets() + i);
 }
@@ -492,8 +556,12 @@ juce::MemoryBlock MS2Processor::makeState (bool full)
         auto raw = saveRaw (*surge);
         xml.createNewChildElement ("SURGE")->addTextElement (raw.toBase64Encoding());
     }
+    if (auto mx = saveMacros().createXml())                     // les 8 macros font partie du son
+        xml.addChildElement (mx.release());
     if (full)
     {
+        if (auto k = saveKinetakt().createXml())
+            xml.addChildElement (k.release());
         if (auto s = seq.toValueTree().createXml())
             xml.addChildElement (s.release());
         auto* tr = xml.createNewChildElement ("TRACKS");
@@ -532,10 +600,26 @@ bool MS2Processor::applyState (const void* data, int size, bool keepName, bool f
             if (raw.fromBase64Encoding (s->getAllSubText()))
                 loadRawAsync (raw);
         }
-        if (auto* sq = full ? xml->getChildByName ("SEQ") : nullptr)
+        resetMacroDrivers();
+        if (auto* mx = xml->getChildByName ("MACROS"))
+            loadMacros (juce::ValueTree::fromXml (*mx));
+        if (full)
         {
-            const juce::ScopedLock sl (engineLock);
-            seq.fromValueTree (juce::ValueTree::fromXml (*sq));
+            auto* kt = xml->getChildByName ("KINETAKT");
+            anks::kinetakt::Project project;
+            if (kt != nullptr && readKinetakt (juce::ValueTree::fromXml (*kt), project))
+            {
+                project.enabled = true;
+                kinetakt.modularRestore (project);
+            }
+            else if (auto* sq = xml->getChildByName ("SEQ"))       // projet fait avec l'ancien séquenceur
+            {
+                {
+                    const juce::ScopedLock sl (engineLock);
+                    seq.fromValueTree (juce::ValueTree::fromXml (*sq));
+                }
+                convertOldSequence();
+            }
         }
         if (auto* tr = full ? xml->getChildByName ("TRACKS") : nullptr)
         {
@@ -593,6 +677,8 @@ bool MS2Processor::loadTrackFile (int i, const juce::File& f, bool estimateBars)
         const juce::ScopedLock sl (engineLock);
         auto& t = loops.tracks[(size_t) i];
         std::swap (t.audio, buf);
+        t.srcRate = r->sampleRate;
+        t.trig = false;
         t.file = f;
         t.name = f.getFileNameWithoutExtension();
         if (estimateBars) { t.bars = bars; t.offsetBeats = 0.0; }
@@ -610,6 +696,7 @@ void MS2Processor::clearTrack (int i)
         auto& t = loops.tracks[(size_t) i];
         std::swap (t.audio, old);
         t.audio.setSize (2, 0);
+        t.trig = false;
         t.name.clear();
         t.file = juce::File();
         t.offsetBeats = 0.0;
@@ -632,7 +719,7 @@ juce::String MS2Processor::armBounce (int bars)
         if (! loops.tracks[(size_t) i].has()) target = i;
     if (target < 0) return "Les 8 pistes sont occupees : vide une piste avant le bounce";
     bars = juce::jlimit (1, 16, bars);
-    const double bpm = seq.on.load() ? seq.blockBpm : (double) seq.tempo.load();
+    const double bpm = (double) seq.tempo.load();
     const int frames = (int) std::round (getSampleRate() * 240.0 * bars / juce::jmax (20.0, bpm));
     juce::AudioBuffer<float> buf (2, frames);
     buf.clear();
@@ -693,6 +780,8 @@ juce::String MS2Processor::pollBounce()
         const juce::ScopedLock sl (engineLock);
         auto& t = loops.tracks[(size_t) target];
         std::swap (t.audio, captured);
+        t.srcRate = getSampleRate();
+        t.trig = false;
         t.bars = bars;
         t.offsetBeats = std::fmod (start, 4.0 * bars);
         t.name = "BOUNCE  " + getPresetDisplayName().upToFirstOccurrenceOf (" *", false, false);

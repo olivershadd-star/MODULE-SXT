@@ -1,6 +1,6 @@
 # MODULE-SXT — Mode d'emploi
 
-*MODULE-SXT par ANKS Labs, version 1.2.x. Le moteur de Surge XT, avec l'interface des machines ANKS Labs, un séquenceur et 250 presets Surge choisis.*
+*MODULE-SXT par ANKS Labs, version 1.3.x. Le moteur de Surge XT, avec l'interface des machines ANKS Labs, les 8 macros et le séquenceur KINETAKT de MODULAR, et 250 presets Surge choisis.*
 
 ---
 
@@ -18,10 +18,11 @@
 
 | Zone | Contenu |
 |---|---|
-| En-tête | logo, `<` **liste des presets** (rangée par famille) `>`, **BANQUE**, **SAVE**, **VARIER**, **PLAY / STOP**, **tempo**, **COUPER SYNTHE**, oscilloscope, **VOLUME**, vumètre |
+| En-tête | logo, `<` **liste des presets** (rangée par famille) `>`, **BANQUE**, **SAVE**, **VARIER**, **KINETAKT** (ouvre / ferme le séquenceur complet), **PLAY / STOP**, **tempo**, **COUPER SYNTHE**, oscilloscope, **VOLUME**, vumètre |
 | Gauche : PISTES | les **8 pistes d'accompagnement** et le **BOUNCE** |
 | Centre | le synthé ; les onglets en haut choisissent la famille : **OSC, MIXEUR, FILTRES, ENV, LFO, EFFETS, JEU, SOURCES, BANQUE, MES PRESETS** |
-| Bas | le **SÉQUENCEUR** : il continue de jouer quand tu changes de son |
+| Bande du milieu | les **8 MACROS** (manuel, geste, LFO, dessin) |
+| Bas | **KINETAKT, piste 16** : les pas du synthé, une page de 16 pas ; il continue de jouer quand tu changes de son |
 
 La fenêtre s'ouvre à une taille qui tient dans ton écran. Tu peux l'agrandir ou la réduire en tirant le coin en bas à droite.
 
@@ -96,8 +97,7 @@ Chaque source (OSC 1, 2, 3, BRUIT, RING) a un interrupteur **ACTIF / COUPE** : u
 | S-LFO 1 à 6 | LFO de scène (un seul pour toutes les notes) |
 | ENV AMPLI, ENV FILTRE | les deux enveloppes |
 | VELOCITE, NOTE, MOLETTE, AFTERTOUCH, ALEA, ALTERNE | jeu et hasard |
-| MACRO 1 à 7 | les macros (automatisables dans Ableton) |
-| SEQ MOD | la voie MOD du séquenceur |
+| MACRO 1 à 8 | les 8 macros (voir chapitre 7 bis) |
 
 ### Régler un LFO
 
@@ -113,17 +113,43 @@ Quatre emplacements : **INSERT 1**, **INSERT 2** (sur le son du synthé) et **GL
 
 ---
 
-## 9. Séquenceur
+## 7 bis. Les 8 macros (comme dans MODULAR)
 
-Le séquenceur est en bas. La grille fait jusqu'à 4 mesures de 16 pas. **Il continue de jouer quand tu changes de son** : c'est fait pour écouter les presets sur une boucle.
+La bande **MACROS** est toujours visible. Chaque carte a :
 
-- **Clic** sur un pas : l'allume ou l'éteint. **Glisser vers le haut / le bas** (ou molette) : change la note. **Clic droit** : efface.
-- **PLAY / STOP** et le **tempo** sont en haut (calés sur Ableton quand il joue). **REC** : les notes jouées s'écrivent sur le pas le plus proche.
-- Listes : longueur (**1 à 4 mesures**) et vitesse (**1/8, 1/16, 1/32**). **1 à 8** : les 8 motifs ; **<< >>** : décale le motif ; **EFFACER** : vide le motif.
-- **GATE** : durée des notes ; **SWING** : retarde un pas sur deux (50 % = droit).
-- **Les voies** (sous la grille) : choisis **NOTE, VELO, DUREE, PROBA, GLISSE, MOD, DECALAGE, REPETE** ou **CONDITION**, puis dessine les valeurs des 64 pas à la souris (clic droit = valeur de départ). **DECALAGE** avance ou retarde un pas (jusqu'à un demi-pas). **REPETE** rejoue la note 1 à 8 fois dans le pas. **CONDITION** : TOUJOURS, 1:2 (un tour sur deux), 2:2, 1:3 … 4:4, 1ER (seulement au premier tour), PAS 1ER.
-- **CLAVIER** remplace la grille par un clavier à jouer à la souris.
-- La voie **MOD** du séquenceur pilote la source **SEQ MOD** (macro 8).
+- **le potard** : la position à la main (glisser haut / bas, Maj = fin, double-clic = 0). Le **point bleu** sur l'anneau montre ce qui sort vraiment de la macro (geste, LFO, dessin).
+- **ASSIGNER** : arme la macro. Tant qu'elle est armée (« ARMEE »), **tourner un potard du synthé, sur n'importe quelle page, règle combien la macro le fait bouger** (−100 % à +100 %) ; double-clic sur le potard enlève ce branchement. Re-clic sur ARMEE pour finir. La ligne en bas de la carte dit ce que la macro pilote. Une même macro peut piloter plusieurs réglages.
+- **REC** : enregistre un **geste**. Avec PLAY, ce que tu fais au potard pendant **1 mesure** est retenu, puis rejoué **en boucle**. **EFFACER** : oublie le geste.
+- **MIDI** : clic, puis tourne un bouton de ton contrôleur (MPK mini…) : le CC est appris (« CC 21 »). **Maj + clic** : oublier le CC.
+- **✎** : ouvre la fenêtre de **dessin** : escaliers, courbes, points, sur 1 à plusieurs mesures, avec aimant, formes toutes prêtes, copier / coller. Le dessin joue avec PLAY.
+- **…** : les réglages : **Mode** (manuel / geste, LFO, dessin), **forme du LFO** (sinus, triangle, dent de scie, carré), **calé sur le tempo** (cycle en mesures) ou libre (en Hz), **Minimum** et **Maximum** (la course de la macro), **Amplitude du LFO**. En LFO, le potard règle la quantité du LFO.
+- Les macros sont aussi pilotables par **Kinétakt** (verrous de pas des CC 1 à 8 de la piste 16) et par l'automation d'Ableton.
+- Les réglages des macros (mode, geste, dessin, Min / Max, CC) sont enregistrés **dans le son** (SAVE) et dans le projet. En changeant de son, les macros repartent en manuel (les CC appris restent).
+
+---
+
+## 9. Séquenceur KINETAKT (repris de MODULAR)
+
+Le séquenceur est **KINETAKT**, celui de MODULAR, façon Elektron : 16 pistes, 16 séquences, des pas de 1 à 64, des verrous de paramètres, des conditions, et une page **SONG** pour l'arrangement. **Il continue de jouer quand tu changes de son.**
+
+- **Pistes 1 à 8** = les **8 pistes d'accompagnement** (boucles). **Piste 16** = **le synthé**. Les pistes 9 à 15 ne servent pas ici.
+- **PLAY / STOP** et le **tempo** sont en haut de MODULE-SXT.
+
+### Le bandeau du bas (piste 16, le synthé)
+
+- **Clic** sur un pas : le pose ou l'enlève. **Glisser haut / bas** : la note. **Maj + glisser** : la vélocité. **Molette** : la note (Maj = d'une octave).
+- **PAGE 1 à 4** : les pas 1-16, 17-32… (la page suit la lecture). La case montre la note, la vélocité, et s'il y a des verrous (P-LOCK), une condition ou des répétitions.
+- **LIVE REC** : avec PLAY, ce que tu joues au clavier MIDI s'écrit dans la piste. **CLAVIER** : un clavier à jouer à la souris.
+- **OUVRIR KINETAKT** (ou **KINETAKT** en haut) : la vue complète.
+
+### La vue complète
+
+C'est l'écran de KINETAKT de MODULAR (mêmes touches) : **TRK** choisit la piste, **PTN** la séquence, **MUTE**, **FUNC**, **PERF** (scènes, crossfader), **SONG**, **GÉNÉRER**, **COPIER**… En bas, les 16 touches de pas ; à droite, les potards A à H règlent le pas choisi (note, vélocité, longueur, probabilité, condition, micro-décalage, répétition, slide). Clic droit sur un pas = le maintenir pour poser des **verrous** avec les potards.
+
+- **Une boucle sur une piste 1 à 8** : glisse un WAV sur la piste dans Kinétakt, ou charge-le à gauche dans PISTES. Sans pas posés, la boucle tourne librement comme avant ; dès qu'elle a des pas, **ce sont les pas qui la déclenchent** (avec sa note, sa vélocité, ses verrous). **Boucle au tempo** (en haut à droite) la cale sur le tempo.
+- **SONG = la page d'arrangement** : enchaîne les séquences (laquelle, combien de fois), puis lance la lecture du morceau. À la fin du morceau, la lecture s'arrête.
+- **RETOUR SYNTHE** ramène à l'écran du synthé.
+- Le séquenceur est enregistré avec le **projet Ableton**, pas dans les presets. Un ancien projet (séquenceur de la version 1.2) est converti : son motif arrive dans la piste 16.
 
 ---
 
@@ -132,10 +158,10 @@ Le séquenceur est en bas. La grille fait jusqu'à 4 mesures de 16 pas. **Il con
 - **Les presets** : **Init** (un oscillateur Classic, point de départ), puis **250 sons de Surge XT** choisis pour la techno, l'indus, l'électro, l'EBM, l'ambient et l'IDM, rangés en 8 familles. Ils sont **dans le programme** (application autonome et VST3) : rien à copier. Ils sonnent comme dans Surge, puisque c'est le même moteur.
 - **Trois façons de les parcourir** : la **liste en haut** (rangée par famille), les flèches `<` `>`, et la page **BANQUE** : boutons de famille, recherche par nom ou par auteur, clic pour charger, **flèches haut / bas du clavier** pour écouter le son suivant.
 - Certains utilisent les deux scènes de Surge (deux sons superposés) : ils jouent normalement, mais l'interface ne montre que le premier.
-- **SAVE** enregistre le son actuel (sans le motif du séquenceur ni les pistes). Page **MES PRESETS** : tes sons, et le bouton pour ouvrir leur dossier (Documents\ANKS Labs\MODULE-SXT\Presets).
+- **SAVE** enregistre le son actuel avec ses macros (sans le séquenceur ni les pistes). Page **MES PRESETS** : tes sons, et le bouton pour ouvrir leur dossier (Documents\ANKS Labs\MODULE-SXT\Presets).
 
 ---
 
 ## 11. Licence et crédits
 
-MODULE-SXT est un logiciel libre sous licence **GPL-3.0**. Son moteur est celui de **Surge XT**, créé par Claes Johanson (Vember Audio) et développé par la Surge Synth Team (https://github.com/surge-synthesizer/surge), avec les bibliothèques sst-filters, sst-waveshapers, sst-effects, Mutable Instruments (Plaits, Clouds), Airwindows et d'autres listées dans le dépôt de Surge.
+MODULE-SXT est un logiciel libre sous licence **GPL-3.0**. Le séquenceur **KINETAKT** et les macros viennent de **MODULAR** (ANKS Labs) ; KINETAKT est sous licence **AGPL-3.0** (dossier third_party/kinetakt). Son moteur est celui de **Surge XT**, créé par Claes Johanson (Vember Audio) et développé par la Surge Synth Team (https://github.com/surge-synthesizer/surge), avec les bibliothèques sst-filters, sst-waveshapers, sst-effects, Mutable Instruments (Plaits, Clouds), Airwindows et d'autres listées dans le dépôt de Surge.

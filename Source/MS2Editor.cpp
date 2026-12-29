@@ -3,6 +3,8 @@
  * GPL-3.0-or-later.
  */
 #include "MS2Editor.h"
+#include "MS2DrawEditor.h"
+#include "JucePainter.h"
 #include <tuple>
 
 namespace
@@ -41,7 +43,7 @@ const std::vector<SourceDef>& sources()
         { ms_keytrack, "NOTE", 3 }, { ms_modwheel, "MOLETTE", 3 }, { ms_aftertouch, "AFTERTOUCH", 3 },
         { ms_random_bipolar, "ALEA", 3 }, { ms_alternate_bipolar, "ALTERNE", 3 },
         { ms_ctrl1, "MACRO 1", 4 }, { ms_ctrl2, "MACRO 2", 4 }, { ms_ctrl3, "MACRO 3", 4 }, { ms_ctrl4, "MACRO 4", 4 },
-        { ms_ctrl5, "MACRO 5", 4 }, { ms_ctrl6, "MACRO 6", 4 }, { ms_ctrl7, "MACRO 7", 4 }, { ms_ctrl8, "SEQ MOD", 5 } };
+        { ms_ctrl5, "MACRO 5", 4 }, { ms_ctrl6, "MACRO 6", 4 }, { ms_ctrl7, "MACRO 7", 4 }, { ms_ctrl8, "MACRO 8", 4 } };
     return s;
 }
 
@@ -79,6 +81,183 @@ void drawPanel (juce::Graphics& g, juce::Rectangle<int> area, const juce::String
     }
 }
 } // namespace
+
+//==============================================================================
+// KINETAKT (repris de MODULAR) : la vue complète du séquenceur, dans MODULE-SXT
+//==============================================================================
+class SxtKinetaktHost final : public trig::Host
+{
+public:
+    int popup (const std::vector<trig::MenuItem>& items) override
+    {
+        juce::PopupMenu menu;
+        for (size_t i = 0; i < items.size(); ++i)
+        {
+            const auto& item = items[i];
+            if (item.separator) menu.addSeparator();
+            else menu.addItem (int (i + 1), juce::String::fromUTF8 (item.label.c_str()), item.enabled, item.checked);
+        }
+        return menu.show() - 1;
+    }
+    std::string openPath (const std::string& title, const std::string& kind) override
+    {
+        juce::FileChooser chooser (juce::String::fromUTF8 (title.c_str()), folder(), kind == "wav" ? "*.wav;*.aif;*.aiff;*.flac" : "*.modular;*.anks;*.trig;*");
+        return chooser.browseForFileToOpen() ? chooser.getResult().getFullPathName().toStdString() : "";
+    }
+    std::string savePath (const std::string& title, const std::string&, const std::string& name) override
+    {
+        folder().createDirectory();
+        juce::FileChooser chooser (juce::String::fromUTF8 (title.c_str()), folder().getChildFile (juce::String::fromUTF8 (name.c_str())), "*.modular");
+        return chooser.browseForFileToSave (true) ? chooser.getResult().getFullPathName().toStdString() : "";
+    }
+    bool confirm (const std::string& text) override
+    {
+        return juce::AlertWindow::showOkCancelBox (juce::MessageBoxIconType::QuestionIcon, "MODULE-SXT", juce::String::fromUTF8 (text.c_str()));
+    }
+    void setTitle (const std::string&) override {}
+    std::vector<std::string> audioOutputs() override { return { "Sortie de MODULE-SXT" }; }
+    int audioOutput() override { return 0; }
+    void selectAudioOutput (int) override {}
+    std::vector<std::string> midiInputs() override { return { "Entree MIDI de MODULE-SXT" }; }
+    int midiInput() override { return 0; }
+    void selectMidiInput (int) override {}
+    std::vector<std::string> midiOutputs() override { return {}; }
+    int midiOutput() override { return -1; }
+    void selectMidiOutput (int) override {}
+    void stopAudio() override {}
+    void startAudio() override {}
+    void quit() override {}
+    bool isPlugin() const override { return false; }   // MODULE-SXT a son propre PLAY / tempo
+    static juce::File folder() { return MS2Processor::getBounceDirectory().getParentDirectory().getChildFile ("Kinetakt"); }
+};
+
+class SxtKinetaktView final : public juce::Component, public juce::FileDragAndDropTarget, private juce::Timer
+{
+public:
+    std::function<void()> onBack;
+    explicit SxtKinetaktView (MS2Processor& p)
+        : processor (p), ui (p.kinetakt, host, SxtKinetaktHost::folder().getFullPathName().toStdString())
+    {
+        setComponentID ("kinetakt_view");
+        setWantsKeyboardFocus (true);
+        ui.selectedTrack = 15;
+        p.kinetakt.selectTrack (15);
+        addAndMakeVisible (back);
+        back.onClick = [this] { if (onBack) onBack(); };
+        addAndMakeVisible (sync);
+        sync.setTooltip ("Boucle choisie : la caler au tempo (sinon elle garde sa vitesse d'origine)");
+        sync.onClick = [this]
+        {
+            if (ui.selectedTrack >= 8) return;
+            auto edit = processor.kinetakt.modularProject().edits[(size_t) ui.selectedTrack];
+            edit.loopSync = sync.getToggleState();
+            processor.kinetakt.setEdit (ui.selectedTrack, edit);
+        };
+        startTimerHz (30);
+    }
+    void selectTrack (int t) { ui.selectedTrack = t; processor.kinetakt.selectTrack (t); repaint(); }
+    int selectedTrack() const { return ui.selectedTrack; }
+    void resized() override
+    {
+        sync.setBounds (getWidth() - 300, 4, 160, 22);
+        back.setBounds (getWidth() - 132, 4, 124, 22);
+        scale = std::min (getWidth() / 1600.0f, (getHeight() - 30) / 900.0f);
+        drawing = { float (getWidth()) * 0.5f - 800 * scale, 30.0f, 1600 * scale, 900 * scale };
+    }
+    void paint (juce::Graphics& g) override
+    {
+        g.fillAll (juce::Colour (0xff111114));
+        g.setColour (juce::Colour (0xffded6c7));
+        g.setFont (Pal::mono (12.0f, true));
+        g.drawText ("KINETAKT  //  PISTES 1-8 = BOUCLES   PISTE 16 = SYNTHE   //  SONG = ARRANGEMENT", 10, 4, getWidth() - 320, 22, juce::Justification::centredLeft);
+        juce::Graphics::ScopedSaveState save (g);
+        g.addTransform (juce::AffineTransform::scale (scale).translated (drawing.getX(), drawing.getY()));
+        JucePainter painter (g);
+        ui.paint (painter);
+    }
+    void mouseDown (const juce::MouseEvent& e) override
+    {
+        grabKeyboardFocus();
+        const auto p = local (e.position);
+        ui.mouseDown (p.x, p.y, e.mods.isRightButtonDown() ? 1 : 0, modifiers (e.mods));
+        repaint();
+    }
+    void mouseDrag (const juce::MouseEvent& e) override { mouseMove (e); }
+    void mouseMove (const juce::MouseEvent& e) override
+    {
+        const auto p = local (e.position);
+        ui.mouseMove (p.x, p.y, modifiers (e.mods));
+        repaint();
+    }
+    void mouseUp (const juce::MouseEvent& e) override
+    {
+        const auto p = local (e.position);
+        ui.mouseUp (p.x, p.y, e.mods.isRightButtonDown() ? 1 : 0);
+        repaint();
+    }
+    void mouseWheelMove (const juce::MouseEvent& e, const juce::MouseWheelDetails& d) override
+    {
+        const auto p = local (e.position);
+        ui.wheel (p.x, p.y, d.deltaY > 0 ? 1 : -1, modifiers (e.mods));
+        repaint();
+    }
+    bool isInterestedInFileDrag (const juce::StringArray& f) override
+    {
+        return f.size() == 1 && (f[0].endsWithIgnoreCase (".wav") || f[0].endsWithIgnoreCase (".aif") || f[0].endsWithIgnoreCase (".aiff") || f[0].endsWithIgnoreCase (".flac"));
+    }
+    void filesDropped (const juce::StringArray& f, int x, int y) override
+    {
+        if (! isInterestedInFileDrag (f)) return;
+        const auto p = local ({ float (x), float (y) });
+        ui.dropFile (p.x, p.y, f[0].toStdString());
+        repaint();
+    }
+    bool keyPressed (const juce::KeyPress& key) override
+    {
+        int code = key.getKeyCode();
+        if (code == juce::KeyPress::leftKey) code = trig::KeyLeft;
+        if (code == juce::KeyPress::rightKey) code = trig::KeyRight;
+        if (code == juce::KeyPress::upKey) code = trig::KeyUp;
+        if (code == juce::KeyPress::downKey) code = trig::KeyDown;
+        if (code == juce::KeyPress::deleteKey) code = trig::KeyDelete;
+        ui.key (code, true, modifiers (key.getModifiers()));
+        ui.key (code, false, modifiers (key.getModifiers()));
+        repaint();
+        return true;
+    }
+    // appelé même quand la vue est cachée : contrôleurs MIDI, LIVE REC
+    void service()
+    {
+        unsigned controller = 0;
+        while (processor.sequenceController (controller)) ui.midiIn (controller);
+        if (processor.kinetaktRecordChanged.exchange (false)) ui.liveRecorded.store (true);
+    }
+    bool tickForTest() { return ui.tick(); }
+
+private:
+    MS2Processor& processor;
+    SxtKinetaktHost host;
+    trig::TrigUI ui;
+    juce::TextButton back { "RETOUR SYNTHE" };
+    juce::ToggleButton sync { "Boucle au tempo" };
+    juce::Rectangle<float> drawing;
+    float scale = 1;
+    static int modifiers (const juce::ModifierKeys& m) { return (m.isShiftDown() ? trig::ModShift : 0) | (m.isCtrlDown() ? trig::ModControl : 0); }
+    juce::Point<int> local (juce::Point<float> p) const { return { int ((p.x - drawing.getX()) / scale), int ((p.y - drawing.getY()) / scale) }; }
+    void timerCallback() override
+    {
+        service();
+        if (! isShowing()) return;
+        processor.kinetaktSummaryPage.store (ui.stepPage);
+        processor.kinetaktLiveTrack.store (ui.selectedTrack);
+        processor.kinetaktPadMode.store (ui.livePads.load());
+        processor.kinetaktLiveRecord.store (ui.liveRecord.load());
+        sync.setEnabled (ui.selectedTrack < 8);
+        if (ui.selectedTrack < 8)
+            sync.setToggleState (processor.kinetakt.modularProject().edits[(size_t) ui.selectedTrack].loopSync, juce::dontSendNotification);
+        if (ui.tick()) repaint();
+    }
+};
 
 //==============================================================================
 struct MS2Editor::Content : public juce::Component, public juce::DragAndDropContainer
@@ -826,91 +1005,356 @@ struct MS2Editor::Content : public juce::Component, public juce::DragAndDropCont
     };
 
     //==========================================================================
-    // Les voies du séquenceur pour les 64 pas : on dessine les valeurs à la souris
+    // MACROS (repris de MODULAR) : réglages d'une macro (le bouton « ... »)
     //==========================================================================
-    struct LaneEditor : public juce::Component
+    struct MacroSettings : public juce::Component
     {
-        explicit LaneEditor (Content& c) : owner (c) {}
-        Content& owner;
-        int lane = StepSequencerData::laneVel;
-        int hoverStep = -1, lastRev = -1, lastStep = -2;
-
-        static juce::String laneValueText (int lane, int v)
+        MacroSettings (Content& c, int i) : owner (c), index (i)
         {
-            switch (lane)
+            auto m = owner.proc.macroInfo (i).settings;
+            mode.addItemList ({ "Manuel / geste en boucle", "LFO", "Dessin" }, 1);
+            mode.setSelectedId (m.mode + 1, juce::dontSendNotification);
+            shape.addItemList ({ "Sinus", "Triangle", "Dent de scie", "Carre" }, 1);
+            shape.setSelectedId (m.shape + 1, juce::dontSendNotification);
+            sync.setButtonText ("LFO cale sur le tempo");
+            sync.setToggleState (m.sync, juce::dontSendNotification);
+            for (auto* cb : { &mode, &shape }) { addAndMakeVisible (*cb); cb->onChange = [this] { save(); }; }
+            addAndMakeVisible (sync);
+            sync.onClick = [this] { save(); };
+            const char* names[] = { "Mode", "Forme du LFO", "Minimum", "Maximum", "Amplitude du LFO", "Cycle du LFO (mesures)", "LFO libre (Hz)" };
+            for (int n = 0; n < 7; ++n)
             {
-                case StepSequencerData::laneNote: return juce::MidiMessage::getMidiNoteName (v, true, true, 3);
-                case StepSequencerData::laneVel: return juce::String (v);
-                case StepSequencerData::laneSlide: return v ? "LIE" : "-";
-                case StepSequencerData::laneShift: return (v > 0 ? "+" : "") + juce::String (v) + " %";
-                case StepSequencerData::laneRetrig: return "x" + juce::String (v);
-                case StepSequencerData::laneCond: return StepSequencerData::condName (v);
-                default: return juce::String (v) + " %";
+                addAndMakeVisible (labels[(size_t) n]);
+                labels[(size_t) n].setText (names[n], juce::dontSendNotification);
+                labels[(size_t) n].setFont (Pal::mono (11.0f));
+            }
+            const double values[] = { m.low, m.high, m.depth, m.cycles, m.hz };
+            for (int n = 0; n < 5; ++n)
+            {
+                auto& s = bars[(size_t) n];
+                s.setRange (n == 3 ? 0.0625 : n == 4 ? 0.01 : 0.0, n == 3 ? 16.0 : n == 4 ? 20.0 : 1.0, n == 3 ? 0.0625 : n < 3 ? 0.001 : 0.01);
+                s.setValue (values[n], juce::dontSendNotification);
+                s.accent = n < 2 ? Pal::violet : Pal::cyan;
+                s.textFromValueFunction = [n] (double v)
+                {
+                    if (n < 3) return juce::String (juce::roundToInt (v * 100.0)) + " %";
+                    if (n == 3) return juce::String (v, v < 1.0 ? 3 : 2) + " mes";
+                    return juce::String (v, 2) + " Hz";
+                };
+                s.onValueChange = [this] { save(); };
+                addAndMakeVisible (s);
+            }
+            setSize (380, 296);
+        }
+        void save()
+        {
+            auto m = owner.proc.macroInfo (index).settings;
+            m.mode = mode.getSelectedId() - 1;
+            m.shape = shape.getSelectedId() - 1;
+            m.sync = sync.getToggleState();
+            m.low = bars[0].getValue();
+            m.high = bars[1].getValue();
+            m.depth = bars[2].getValue();
+            m.cycles = bars[3].getValue();
+            m.hz = bars[4].getValue();
+            owner.proc.setMacro (index, m);
+        }
+        void resized() override
+        {
+            labels[0].setBounds (10, 10, 150, 24); mode.setBounds (164, 10, 206, 24);
+            labels[1].setBounds (10, 42, 150, 24); shape.setBounds (164, 42, 206, 24);
+            sync.setBounds (10, 74, 360, 24);
+            for (int n = 0; n < 5; ++n)
+            {
+                labels[(size_t) n + 2].setBounds (10, 108 + n * 36, 150, 26);
+                bars[(size_t) n].setBounds (164, 108 + n * 36, 206, 26);
             }
         }
-        int stepAt (int x) const { return juce::jlimit (0, StepSequencerData::maxSteps - 1, (int) ((float) x / (float) getWidth() * StepSequencerData::maxSteps)); }
-        int valueAt (int y) const
+        void paint (juce::Graphics& g) override { g.fillAll (Pal::panel); }
+        Content& owner;
+        int index;
+        juce::ComboBox mode, shape;
+        juce::ToggleButton sync;
+        std::array<juce::Label, 7> labels;
+        std::array<BarSlider, 5> bars;
+    };
+
+    //==========================================================================
+    // Une carte de macro : potard (position manuelle), ASSIGNER, REC, EFFACER, MIDI, dessin, réglages
+    //==========================================================================
+    struct MacroCard : public juce::Component, public juce::SettableTooltipClient
+    {
+        MacroCard (Content& c, int i) : owner (c), index (i)
         {
-            int lo = 0, hi = 1;
-            StepSequencerData::laneRange (lane, lo, hi);
-            const float f = 1.0f - juce::jlimit (0.0f, 1.0f, (float) y / (float) juce::jmax (1, getHeight() - 1));
-            return lo + juce::roundToInt (f * (float) (hi - lo));
+            for (auto* b : { &assign, &rec, &clear, &learn, &draw, &details })
+                addAndMakeVisible (*b);
+            assign.setTooltip ("Armer la macro, puis tourner les potards du synthe : chaque potard tourne = quantite de modulation");
+            assign.onClick = [this]
+            {
+                const int ms = ms_ctrl1 + index;
+                owner.armed = owner.armed == ms ? -1 : ms;
+                owner.repaint();
+            };
+            rec.setTooltip ("Enregistrer un geste : au prochain passage, ce que tu fais au potard pendant 1 mesure tourne en boucle");
+            rec.onClick = [this] { owner.proc.recordMacro (index); };
+            clear.setTooltip ("Effacer le geste / revenir au manuel");
+            clear.onClick = [this] { owner.proc.clearMacro (index); };
+            learn.setTooltip ("Clic : apprendre un CC (tourne un bouton de ton controleur). Maj+clic : oublier le CC");
+            learn.onClick = [this]
+            {
+                if (juce::ModifierKeys::getCurrentModifiers().isShiftDown())
+                {
+                    auto m = owner.proc.macroInfo (index).settings;
+                    m.cc = -1;
+                    owner.proc.setMacro (index, m);
+                }
+                else owner.proc.learnMacro (index);
+            };
+            draw.setButtonText (juce::CharPointer_UTF8 ("\xe2\x9c\x8e"));
+            draw.setTooltip ("Dessiner la macro (escaliers, courbes, points)");
+            draw.onClick = [this] { owner.openDrawing (index); };
+            details.setTooltip ("Mode (manuel, LFO, dessin), Min / Max, vitesse du LFO");
+            details.onClick = [this]
+            {
+                auto box = std::make_unique<MacroSettings> (owner, index);
+                juce::CallOutBox::launchAsynchronously (std::move (box), owner.getLocalArea (&details, details.getLocalBounds()), &owner);
+            };
+        }
+        juce::Rectangle<float> knobArea() const { return { 2.0f, 16.0f, 54.0f, 48.0f }; }
+        void resized() override
+        {
+            const int x = 58, w = getWidth() - x - 3, h2 = (w - 2) / 2;
+            draw.setBounds (getWidth() - 49, 1, 22, 14);
+            details.setBounds (getWidth() - 25, 1, 22, 14);
+            assign.setBounds (x, 17, w, 15);
+            rec.setBounds (x, 34, h2, 15);
+            clear.setBounds (x + h2 + 2, 34, w - h2 - 2, 15);
+            learn.setBounds (x, 51, h2, 15);
+        }
+        void refresh (bool slow)
+        {
+            const auto info = owner.proc.macroInfo (index);
+            const auto& m = info.settings;
+            assign.setToggleState (owner.armed == ms_ctrl1 + index, juce::dontSendNotification);
+            assign.setButtonText (owner.armed == ms_ctrl1 + index ? "ARMEE" : "ASSIGNER");
+            rec.setToggleState (m.record || m.recording, juce::dontSendNotification);
+            learn.setToggleState (owner.proc.learningMacro() == index, juce::dontSendNotification);
+            learn.setButtonText (owner.proc.learningMacro() == index ? "CC ?" : m.cc >= 0 ? "CC " + juce::String (m.cc) : "MIDI");
+            draw.setToggleState (m.mode == 2, juce::dontSendNotification);
+            if (slow)
+            {
+                name = owner.proc.macroName (index);
+                targets = owner.proc.macroTargetsText (index);
+                setTooltip (targets);
+            }
+            const auto st = m.mode == 2 ? juce::String ("DESSIN") : m.mode == 1 ? juce::String ("LFO") : m.recording ? juce::String ("REC")
+                          : m.hasCurve ? juce::String ("BOUCLE") : juce::String ("MANUEL");
+            if (std::abs (info.manual - shownManual) > 0.002f || std::abs (info.output - shownOut) > 0.002f || st != status || slow)
+            {
+                shownManual = info.manual; shownOut = info.output; status = st;
+                repaint();
+            }
         }
         void paint (juce::Graphics& g) override
         {
-            g.fillAll (Pal::bg);
-            int lo = 0, hi = 1;
-            StepSequencerData::laneRange (lane, lo, hi);
-            const int bars = juce::jlimit (1, StepSequencerData::maxBars, owner.proc.seq.bars.load());
-            const int cur = owner.proc.seq.currentStep.load();
-            const float cw = (float) getWidth() / StepSequencerData::maxSteps;
-            const auto col = Pal::teal;
-            for (int s = 0; s < StepSequencerData::maxSteps; ++s)
-            {
-                const bool active = s < bars * StepSequencerData::stepsPerBar;
-                const bool on = owner.proc.seq.data.on[(size_t) s].load();
-                const int v = owner.proc.seq.data.get (lane, s);
-                float f = (float) (v - lo) / (float) juce::jmax (1, hi - lo);
-                if (lane == StepSequencerData::laneShift) f = 0.5f + (float) v / 100.0f;
-                const float x = (float) s * cw;
-                if (s % 16 == 0 && s > 0) { g.setColour (Pal::line); g.drawVerticalLine ((int) x, 0.0f, (float) getHeight()); }
-                auto bar = juce::Rectangle<float> (x + 1.0f, (float) getHeight() * (1.0f - f), cw - 2.0f, (float) getHeight() * f);
-                if (lane == StepSequencerData::laneShift)
-                    bar = juce::Rectangle<float> (x + 1.0f, juce::jmin (getHeight() * 0.5f, getHeight() * (1.0f - f)), cw - 2.0f, std::abs (f - 0.5f) * getHeight() + 1.0f);
-                g.setColour ((on ? col : Pal::line).withAlpha (active ? (s == cur ? 1.0f : 0.75f) : 0.2f));
-                g.fillRect (bar);
-            }
-            if (hoverStep >= 0)
-            {
-                g.setColour (Pal::text);
-                g.setFont (Pal::mono (10.0f, true));
-                g.drawText ("PAS " + juce::String (hoverStep + 1) + " : " + laneValueText (lane, owner.proc.seq.data.get (lane, hoverStep)),
-                            getLocalBounds().reduced (4, 2), juce::Justification::topRight);
-            }
-            g.setColour (Pal::line);
+            const auto info = owner.proc.macroInfo (index);
+            const bool armedHere = owner.armed == ms_ctrl1 + index;
+            const auto col = Pal::violet;
+            g.setColour (armedHere ? col.withAlpha (0.18f) : Pal::panelHi.withAlpha (0.6f));
+            g.fillRect (getLocalBounds());
+            g.setColour (armedHere ? col : Pal::line);
             g.drawRect (getLocalBounds());
+            g.setColour (Pal::text);
+            g.setFont (Pal::mono (10.0f, true));
+            g.drawFittedText (juce::String (index + 1) + "  " + name, 4, 1, getWidth() - 56, 14, juce::Justification::centredLeft, 1, 0.7f);
+
+            // potard : arc = position manuelle, point = sortie réelle (geste, LFO, dessin)
+            const auto k = knobArea();
+            const float d = juce::jmin (k.getWidth(), k.getHeight() - 10.0f);
+            const auto kc = juce::Point<float> (k.getCentreX(), k.getY() + d * 0.5f + 1.0f);
+            const float a0 = juce::MathConstants<float>::pi * 1.25f, a1 = juce::MathConstants<float>::pi * 2.75f;
+            const float av = a0 + (a1 - a0) * info.manual, ao = a0 + (a1 - a0) * info.output;
+            juce::Path bg; bg.addCentredArc (kc.x, kc.y, d * 0.42f, d * 0.42f, 0.0f, a0, a1, true);
+            g.setColour (Pal::line);
+            g.strokePath (bg, juce::PathStrokeType (2.5f));
+            juce::Path arc; arc.addCentredArc (kc.x, kc.y, d * 0.42f, d * 0.42f, 0.0f, a0, av, true);
+            g.setColour (col);
+            g.strokePath (arc, juce::PathStrokeType (2.5f));
+            g.setColour (Pal::panel);
+            g.fillEllipse (juce::Rectangle<float> (d * 0.56f, d * 0.56f).withCentre (kc));
+            g.setColour (Pal::text);
+            g.drawLine (kc.x, kc.y, kc.x + std::cos (av - juce::MathConstants<float>::halfPi) * d * 0.26f,
+                        kc.y + std::sin (av - juce::MathConstants<float>::halfPi) * d * 0.26f, 1.8f);
+            g.setColour (Pal::cyan);
+            g.fillEllipse (juce::Rectangle<float> (5.0f, 5.0f).withCentre ({ kc.x + std::cos (ao - juce::MathConstants<float>::halfPi) * d * 0.42f,
+                                                                               kc.y + std::sin (ao - juce::MathConstants<float>::halfPi) * d * 0.42f }));
+            g.setColour (Pal::dim);
+            g.setFont (Pal::mono (9.0f));
+            g.drawText (juce::String (juce::roundToInt (info.output * 100.0f)) + "%", (int) k.getX(), (int) k.getBottom() - 10, (int) k.getWidth(), 10, juce::Justification::centred);
+
+            // aperçu de la courbe (geste, dessin) et état
+            const auto& m = info.settings;
+            auto pr = juce::Rectangle<float> ((float) learn.getRight() + 2.0f, 51.0f, (float) getWidth() - learn.getRight() - 5.0f, 15.0f);
+            g.setColour (Pal::bg);
+            g.fillRect (pr);
+            juce::Path curve;
+            for (int n = 0; n < 32; ++n)
+            {
+                const float v = m.mode == 2 ? (float) m.drawing.at (n / 31.0) : m.hasCurve ? m.curve[(size_t) (n * 16)] : info.output;
+                const float x = pr.getX() + n * pr.getWidth() / 31.0f, y = pr.getBottom() - 1.0f - juce::jlimit (0.0f, 1.0f, v) * (pr.getHeight() - 2.0f);
+                if (n == 0) curve.startNewSubPath (x, y); else curve.lineTo (x, y);
+            }
+            g.setColour (Pal::cyan.withAlpha (0.9f));
+            g.strokePath (curve, juce::PathStrokeType (1.0f));
+            g.setColour (Pal::dim);
+            g.setFont (Pal::mono (8.5f));
+            g.drawFittedText (status + "  " + targets, 4, getHeight() - 12, getWidth() - 8, 11, juce::Justification::centredLeft, 1, 0.6f);
         }
-        void paintAt (const juce::MouseEvent& e)
+        void mouseDown (const juce::MouseEvent& e) override
         {
-            const int s = stepAt (e.x);
-            int lo = 0, hi = 1;
-            StepSequencerData::laneRange (lane, lo, hi);
-            int v = valueAt (e.y);
-            if (lane == StepSequencerData::laneShift)
-                v = juce::roundToInt ((0.5f - juce::jlimit (0.0f, 1.0f, (float) e.y / (float) getHeight())) * 100.0f);
-            if (e.mods.isPopupMenu()) v = StepSequencerData::laneDefault (lane);
-            owner.proc.seq.data.set (lane, s, v);
-            hoverStep = s;
+            if (! knobArea().contains (e.position)) return;
+            if (auto* p = owner.proc.macroParam (index)) { dragStart = p->getValue(); p->beginChangeGesture(); dragging = true; }
+        }
+        void mouseDrag (const juce::MouseEvent& e) override
+        {
+            if (! dragging) return;
+            if (auto* p = owner.proc.macroParam (index))
+                p->setValueNotifyingHost (juce::jlimit (0.0f, 1.0f, dragStart - (float) e.getDistanceFromDragStartY() / (e.mods.isShiftDown() ? 900.0f : 200.0f)));
+        }
+        void mouseUp (const juce::MouseEvent&) override
+        {
+            if (dragging) if (auto* p = owner.proc.macroParam (index)) p->endChangeGesture();
+            dragging = false;
+        }
+        void mouseDoubleClick (const juce::MouseEvent& e) override
+        {
+            if (knobArea().contains (e.position)) if (auto* p = owner.proc.macroParam (index)) p->setValueNotifyingHost (0.0f);
+        }
+        Content& owner;
+        int index;
+        juce::TextButton assign { "ASSIGNER" }, rec { "REC" }, clear { "EFFACER" }, learn { "MIDI" }, draw, details { "..." };
+        juce::String name, targets, status;
+        float shownManual = -1.0f, shownOut = -1.0f, dragStart = 0.0f;
+        bool dragging = false;
+    };
+
+    //==========================================================================
+    // Le bandeau du bas : la piste 16 (synthé) de Kinétakt, une page de 16 pas
+    //==========================================================================
+    struct SynthStrip : public juce::Component
+    {
+        explicit SynthStrip (Content& c) : owner (c) {}
+        Content& owner;
+        int page = 0, hover = -1, dragStep = -1, dragNote = 60, dragVel = 100;
+        bool dragMoved = false, dragVelocity = false;
+        juce::uint64 shownHash = 0;
+
+        const lab::TrigTrack& track() const
+        {
+            const auto& p = owner.proc.kinetakt.modularProject();
+            return p.patterns[(size_t) juce::jlimit (0, 15, p.sequence)].tracks[15];
+        }
+        int cellAt (int x) const { return juce::jlimit (0, 15, x * 16 / juce::jmax (1, getWidth())); }
+        juce::Rectangle<float> cell (int i) const
+        {
+            const float w = (float) getWidth() / 16.0f;
+            return { i * w + 2.0f, 0.0f, w - 4.0f, (float) getHeight() };
+        }
+        void paint (juce::Graphics& g) override
+        {
+            const auto& tr = track();
+            const int len = juce::jmax (1, (int) tr.length);
+            const int head = owner.proc.seq.on.load() ? owner.proc.kinetaktHeads[15].load() : -1;
+            for (int i = 0; i < 16; ++i)
+            {
+                const int s = page * 16 + i;
+                const auto& st = tr.steps[(size_t) s];
+                const bool inside = s < len;
+                auto r = cell (i);
+                const auto col = Pal::teal;
+                g.setColour (i % 4 == 0 ? Pal::panelHi : Pal::panelHi.withAlpha (0.55f));
+                g.fillRect (r);
+                if (st.trig)
+                {
+                    g.setColour (col.withAlpha (inside ? 0.55f : 0.18f));
+                    g.fillRect (r.withTrimmedTop (r.getHeight() * (1.0f - st.velocity / 127.0f)));
+                }
+                g.setColour (s == head ? Pal::cyan : i == hover ? Pal::text.withAlpha (0.6f) : Pal::line);
+                g.drawRect (r, s == head ? 2.0f : 1.0f);
+                g.setColour (inside ? Pal::dim : Pal::line);
+                g.setFont (Pal::mono (9.0f));
+                g.drawText (juce::String (s + 1), r.withHeight (14.0f).reduced (4.0f, 0.0f), juce::Justification::centredLeft);
+                if (st.trig)
+                {
+                    const int note = st.note >= 0 ? st.note : tr.defaultNote;
+                    g.setColour (Pal::text);
+                    g.setFont (Pal::mono (12.0f, true));
+                    g.drawText (juce::MidiMessage::getMidiNoteName (note, true, true, 4), r.withTrimmedTop (18.0f).withHeight (18.0f), juce::Justification::centred);
+                    g.setColour (Pal::dim);
+                    g.setFont (Pal::mono (9.0f));
+                    g.drawText ("VEL " + juce::String ((int) st.velocity), r.withTrimmedTop (38.0f).withHeight (12.0f), juce::Justification::centred);
+                    juce::String extra;
+                    if (st.lockCount > 0) extra << "P-LOCK ";
+                    if (st.condition != lab::TrigCondNone || st.probability < 100) extra << "COND ";
+                    if (st.retrig > 1) extra << "x" << (int) st.retrig;
+                    if (extra.isNotEmpty())
+                    {
+                        g.setColour (Pal::violet);
+                        g.drawText (extra.trim(), r.withTrimmedTop (52.0f).withHeight (12.0f), juce::Justification::centred);
+                    }
+                }
+                else if (st.lockCount > 0)
+                {
+                    g.setColour (Pal::violet);
+                    g.setFont (Pal::mono (9.0f));
+                    g.drawText ("P-LOCK", r.withTrimmedTop (24.0f).withHeight (12.0f), juce::Justification::centred);
+                }
+            }
+        }
+        void mouseDown (const juce::MouseEvent& e) override
+        {
+            dragStep = page * 16 + cellAt (e.x);
+            dragMoved = false;
+            dragVelocity = e.mods.isShiftDown() || e.mods.isPopupMenu();
+            const auto& st = track().steps[(size_t) dragStep];
+            dragNote = st.note >= 0 ? st.note : track().defaultNote;
+            dragVel = st.velocity;
+        }
+        void mouseDrag (const juce::MouseEvent& e) override
+        {
+            if (dragStep < 0 || ! track().steps[(size_t) dragStep].trig || std::abs (e.getDistanceFromDragStartY()) < 4) return;
+            dragMoved = true;
+            if (dragVelocity) owner.proc.synthStripNote (dragStep, dragNote, juce::jlimit (1, 127, dragVel - e.getDistanceFromDragStartY()));
+            else owner.proc.synthStripNote (dragStep, juce::jlimit (0, 127, dragNote - e.getDistanceFromDragStartY() / 6), dragVel);
             repaint();
         }
-        void mouseDown (const juce::MouseEvent& e) override { paintAt (e); }
-        void mouseDrag (const juce::MouseEvent& e) override { paintAt (e); }
-        void mouseMove (const juce::MouseEvent& e) override { hoverStep = stepAt (e.x); repaint(); }
-        void mouseExit (const juce::MouseEvent&) override { hoverStep = -1; repaint(); }
+        void mouseUp (const juce::MouseEvent&) override
+        {
+            if (dragStep >= 0 && ! dragMoved) owner.proc.synthStripToggle (dragStep);
+            dragStep = -1;
+            repaint();
+        }
+        void mouseWheelMove (const juce::MouseEvent& e, const juce::MouseWheelDetails& w) override
+        {
+            const int s = page * 16 + cellAt (e.x);
+            const auto& st = track().steps[(size_t) s];
+            if (! st.trig) return;
+            const int note = st.note >= 0 ? st.note : track().defaultNote;
+            owner.proc.synthStripNote (s, note + (w.deltaY > 0 ? 1 : -1) * (e.mods.isShiftDown() ? 12 : 1), st.velocity);
+            repaint();
+        }
+        void mouseMove (const juce::MouseEvent& e) override { const int h = cellAt (e.x); if (h != hover) { hover = h; repaint(); } }
+        void mouseExit (const juce::MouseEvent&) override { hover = -1; repaint(); }
         void refresh()
         {
-            const int r = owner.proc.seq.data.revision.load(), st = owner.proc.seq.currentStep.load();
-            if (r != lastRev || st != lastStep) { lastRev = r; lastStep = st; repaint(); }
+            const auto& tr = track();
+            juce::uint64 h = (juce::uint64) page * 131u + (juce::uint64) tr.length + (juce::uint64) (owner.proc.kinetaktHeads[15].load() + 7) * 7919u;
+            for (int i = 0; i < 16; ++i)
+            {
+                const auto& st = tr.steps[(size_t) (page * 16 + i)];
+                h = h * 1099511628211ull + (juce::uint64) (st.trig ? 1 : 0) + (juce::uint64) (st.note + 2) * 3u + (juce::uint64) st.velocity * 389u + st.lockCount * 17u;
+            }
+            if (h != shownHash) { shownHash = h; repaint(); }
         }
     };
 
@@ -927,15 +1371,18 @@ struct MS2Editor::Content : public juce::Component, public juce::DragAndDropCont
 
     juce::OwnedArray<juce::TextButton> famTabs, subTabs;
     juce::OwnedArray<TrackRow> trackRows;
-    juce::ComboBox presetBox, bounceBars, barsBox, rateBox;
+    juce::ComboBox presetBox, bounceBars;
     juce::TextButton prevBtn { "<" }, nextBtn { ">" }, bankBtn { "BANQUE" }, saveBtn { "SAVE" }, mutateBtn { "VARIER" },
                      playBtn { "PLAY" }, cutBtn { "COUPER SYNTHE" }, bounceBtn { "BOUNCE" }, folderBtn { "DOSSIER" },
-                     recBtn { "REC" }, shiftL { "<<" }, shiftR { ">>" }, keysBtn { "CLAVIER" }, clearBtn { "EFFACER" };
-    juce::TextButton patBtn[8];
-    juce::OwnedArray<juce::TextButton> laneBtns;
-    BarSlider tempoSlider, volSlider, gateSlider, swingSlider, loopLevel;
-    std::unique_ptr<StepGrid> stepGrid;
-    std::unique_ptr<LaneEditor> laneEditor;
+                     keysBtn { "CLAVIER" }, ktBtn { "KINETAKT" }, stripKtBtn { "OUVRIR KINETAKT" }, liveBtn { "LIVE REC" };
+    juce::TextButton pageBtn[4];
+    BarSlider tempoSlider, volSlider, loopLevel;
+    std::array<std::unique_ptr<MacroCard>, 8> macroCards;
+    std::unique_ptr<SynthStrip> strip;
+    std::unique_ptr<SxtKinetaktView> ktView;
+    std::unique_ptr<MacroDrawPanel> drawView;
+    int slowTick = 0;
+    juce::TooltipWindow tips { this, 700 };
     std::unique_ptr<juce::MidiKeyboardComponent> keyboard;
     std::unique_ptr<Screen> headScope;
     std::unique_ptr<juce::FileChooser> chooser;
@@ -946,12 +1393,13 @@ struct MS2Editor::Content : public juce::Component, public juce::DragAndDropCont
     int builtRev = -1, lastTracksRev = -1;
     int shownOscType[3] { -1, -1, -1 }, shownFxType = -1, shownFilterType[2] { -1, -1 };
     int lastPresetIdx = -99;
-    juce::String lastPresetName, flash, bounceMsg;
+    juce::String lastPresetName, flash, bounceMsg, stripInfo;
     double flashUntil = 0.0;
     float peakShown = 0.0f;
 
-    // zones (coordonnées de base 1280 x 660)
-    const juce::Rectangle<int> trackPanel { 8, 52, 316, 398 }, synthArea { 332, 80, 940, 370 }, seqPanel { 8, 456, 1264, 198 };
+    // zones (coordonnées de base 1280 x 720)
+    const juce::Rectangle<int> trackPanel { 8, 52, 316, 398 }, synthArea { 332, 80, 940, 370 },
+                               macroPanel { 8, 456, 1264, 100 }, stripPanel { 8, 562, 1264, 152 };
 
     static constexpr int fxSlots[4] = { fxslot_ains1, fxslot_ains2, fxslot_global1, fxslot_global2 };
 
@@ -968,17 +1416,18 @@ struct MS2Editor::Content : public juce::Component, public juce::DragAndDropCont
     {
         // --- en-tête
         button (prevBtn, { 200, 10, 24, 26 }, [this] { stepPreset (-1); });
-        place (presetBox, { 228, 10, 230, 26 });
+        place (presetBox, { 228, 10, 200, 26 });
         presetBox.onChange = [this] { presetBoxChanged(); };
-        button (nextBtn, { 462, 10, 24, 26 }, [this] { stepPreset (1); });
-        button (bankBtn, { 492, 10, 72, 26 }, [this] { setFamily (famBank); });
-        button (saveBtn, { 568, 10, 52, 26 }, [this] { saveDialog(); });
-        button (mutateBtn, { 624, 10, 66, 26 }, [this] { mutate (juce::ModifierKeys::currentModifiers.isShiftDown()); });
-        button (playBtn, { 704, 10, 70, 26 }, [this] { proc.seq.on = ! proc.seq.on.load(); });
-        bar (tempoSlider, { 778, 10, 96, 26 }, 40.0, 240.0, 1.0, Pal::cyan);
+        button (nextBtn, { 432, 10, 24, 26 }, [this] { stepPreset (1); });
+        button (bankBtn, { 460, 10, 66, 26 }, [this] { setFamily (famBank); showKinetakt (false); });
+        button (saveBtn, { 530, 10, 48, 26 }, [this] { saveDialog(); });
+        button (mutateBtn, { 582, 10, 62, 26 }, [this] { mutate (juce::ModifierKeys::currentModifiers.isShiftDown()); });
+        button (ktBtn, { 652, 10, 86, 26 }, [this] { showKinetakt (! ktView->isVisible()); });
+        button (playBtn, { 744, 10, 56, 26 }, [this] { proc.seq.on = ! proc.seq.on.load(); });
+        bar (tempoSlider, { 804, 10, 82, 26 }, 40.0, 240.0, 1.0, Pal::cyan);
         tempoSlider.textFromValueFunction = [] (double v) { return juce::String (juce::roundToInt (v)) + " BPM"; };
         tempoSlider.onValueChange = [this] { proc.seq.tempo = (float) tempoSlider.getValue(); };
-        button (cutBtn, { 880, 10, 120, 26 }, [this] { proc.synthCut = ! proc.synthCut.load(); });
+        button (cutBtn, { 892, 10, 108, 26 }, [this] { proc.synthCut = ! proc.synthCut.load(); });
         headScope = std::make_unique<Screen> (*this, 0, "", Pal::cyan);
         place (*headScope, { 1006, 8, 106, 30 });
         bar (volSlider, { 1118, 10, 104, 26 }, 0.0, 1.0, 0.0, Pal::cyan);
@@ -1011,67 +1460,54 @@ struct MS2Editor::Content : public juce::Component, public juce::DragAndDropCont
         loopLevel.setDoubleClickReturnValue (true, 0.8);
         loopLevel.onValueChange = [this] { proc.loops.masterLevel = (float) loopLevel.getValue(); };
 
-        // --- séquenceur
-        for (int p = 0; p < 8; ++p)
+        // --- les 8 macros
+        for (int i = 0; i < 8; ++i)
         {
-            patBtn[p].setButtonText (juce::String (p + 1));
-            button (patBtn[p], { 18 + p * 37, 482, 34, 22 }, [this, p] { proc.seq.data.selectPattern (p); });
+            macroCards[(size_t) i] = std::make_unique<MacroCard> (*this, i);
+            place (*macroCards[(size_t) i], { 16 + i * 156, 476, 152, 76 });
         }
-        place (barsBox, { 18, 510, 96, 22 });
-        for (int b = 1; b <= 4; ++b) barsBox.addItem (juce::String (b) + (b == 1 ? " mesure" : " mesures"), b);
-        barsBox.onChange = [this] { proc.seq.bars = juce::jmax (1, barsBox.getSelectedId()); };
-        place (rateBox, { 118, 510, 66, 22 });
-        rateBox.addItem ("1/8", 1); rateBox.addItem ("1/16", 2); rateBox.addItem ("1/32", 3);
-        rateBox.onChange = [this] { proc.seq.rate = juce::jmax (0, rateBox.getSelectedId() - 1); };
-        button (recBtn, { 188, 510, 58, 22 }, [this] { proc.seq.rec = ! proc.seq.rec.load(); });
-        button (shiftL, { 250, 510, 32, 22 }, [this] { proc.seq.data.rotate (-1, proc.seq.bars.load() * 16); });
-        button (shiftR, { 286, 510, 32, 22 }, [this] { proc.seq.data.rotate (1, proc.seq.bars.load() * 16); });
-        bar (gateSlider, { 18, 538, 300, 22 }, 5.0, 100.0, 1.0);
-        gateSlider.textFromValueFunction = [] (double v) { return "GATE  " + juce::String (juce::roundToInt (v)) + " %"; };
-        gateSlider.onValueChange = [this] { proc.seq.gate = (float) gateSlider.getValue() / 100.0f; };
-        bar (swingSlider, { 18, 564, 300, 22 }, 50.0, 75.0, 1.0);
-        swingSlider.textFromValueFunction = [] (double v) { return "SWING  " + juce::String (juce::roundToInt (v)) + " %"; };
-        swingSlider.setDoubleClickReturnValue (true, 50.0);
-        swingSlider.onValueChange = [this] { proc.seq.swing = (float) swingSlider.getValue(); };
-        button (keysBtn, { 18, 592, 146, 22 }, [this] { toggleKeyboard(); });
-        button (clearBtn, { 172, 592, 146, 22 }, [this]
+
+        // --- bandeau Kinétakt : piste 16 (synthé)
+        button (stripKtBtn, { 16, 584, 140, 22 }, [this] { showKinetakt (true); });
+        for (int p = 0; p < 4; ++p)
         {
-            for (int s = 0; s < StepSequencerData::maxSteps; ++s) proc.seq.data.on[(size_t) s] = false;
-            ++proc.seq.data.revision;
-        });
-        stepGrid = std::make_unique<StepGrid> (proc.seq, Pal::teal);
-        place (*stepGrid, { 332, 478, 930, 98 });
-        const char* lanes[] = { "NOTE", "VELO", "DUREE", "PROBA", "GLISSE", "MOD", "DECALAGE", "REPETE", "CONDITION" };
-        const int laneIds[] = { StepSequencerData::laneNote, StepSequencerData::laneVel, StepSequencerData::laneLen, StepSequencerData::laneProb,
-                                StepSequencerData::laneSlide, StepSequencerData::laneMod, StepSequencerData::laneShift,
-                                StepSequencerData::laneRetrig, StepSequencerData::laneCond };
-        for (int i = 0; i < 9; ++i)
-        {
-            auto* b = laneBtns.add (new juce::TextButton (lanes[i]));
-            const int id = laneIds[i];
-            button (*b, { 358 + i * 100, 580, 97, 18 }, [this, id] { laneEditor->lane = id; laneEditor->repaint(); refreshLaneButtons(); });
+            pageBtn[p].setButtonText ("PAGE " + juce::String (p + 1));
+            button (pageBtn[p], { 164 + p * 70, 584, 66, 22 }, [this, p] { strip->page = p; strip->repaint(); });
         }
-        laneEditor = std::make_unique<LaneEditor> (*this);
-        place (*laneEditor, { 358, 600, 904, 48 });
+        button (liveBtn, { 448, 584, 86, 22 }, [this] { proc.kinetaktLiveRecord = ! proc.kinetaktLiveRecord.load(); });
+        liveBtn.setTooltip ("LIVE REC : avec PLAY, ce que tu joues au clavier MIDI s'enregistre dans la piste");
+        button (keysBtn, { 540, 584, 86, 22 }, [this] { toggleKeyboard(); });
+        strip = std::make_unique<SynthStrip> (*this);
+        place (*strip, { 14, 612, 1252, 96 });
         keyboard = std::make_unique<juce::MidiKeyboardComponent> (proc.keyboardState, juce::MidiKeyboardComponent::horizontalKeyboard);
         addChildComponent (*keyboard);
-        keyboard->setBounds (332, 478, 930, 170);
+        keyboard->setBounds (14, 612, 1252, 96);
         keyboard->setAvailableRange (24, 108);
         keyboard->setLowestVisibleKey (36);
-        refreshLaneButtons();
+
+        // --- vues par-dessus : Kinétakt complet, dessin d'une macro
+        ktView = std::make_unique<SxtKinetaktView> (proc);
+        addChildComponent (*ktView);
+        ktView->setBounds (0, 47, 1280, 673);
+        ktView->onBack = [this] { showKinetakt (false); };
+        drawView = std::make_unique<MacroDrawPanel> (proc);
+        addChildComponent (*drawView);
+        drawView->setBounds (40, 60, 1200, 650);
 
         setFamily (famOsc);
         refreshAll();
     }
 
-    void refreshLaneButtons()
+    void showKinetakt (bool show)
     {
-        const int ids[] = { 0, 1, 2, 3, 4, 5, 6, 7, 8 };
-        juce::ignoreUnused (ids);
-        const int laneIds[] = { StepSequencerData::laneNote, StepSequencerData::laneVel, StepSequencerData::laneLen, StepSequencerData::laneProb,
-                                StepSequencerData::laneSlide, StepSequencerData::laneMod, StepSequencerData::laneShift,
-                                StepSequencerData::laneRetrig, StepSequencerData::laneCond };
-        for (int i = 0; i < laneBtns.size(); ++i) laneBtns[i]->setToggleState (laneEditor->lane == laneIds[i], juce::dontSendNotification);
+        ktView->setVisible (show);
+        ktBtn.setToggleState (show, juce::dontSendNotification);
+        if (show) { drawView->setVisible (false); ktView->toFront (true); ktView->grabKeyboardFocus(); }
+        else proc.kinetaktLiveTrack.store (15);
+    }
+    void openDrawing (int macro)
+    {
+        drawView->open (macro);
     }
 
     void chooseTrackFile (int index)
@@ -1304,13 +1740,6 @@ struct MS2Editor::Content : public juce::Component, public juce::DragAndDropCont
                     place (*pl, { A.getX() + 12 + (i % 7) * 132, A.getY() + 28 + (i / 7) * 38, 126, 32 });
                     ++i;
                 }
-                for (int m = 0; m < 6; ++m)
-                {
-                    auto* k = new MacroKnob (*this, m);
-                    pageComps.add (k);
-                    place (*k, { A.getX() + 12 + m * 92, A.getY() + 192, 88, 74 });
-                    pageMacros.push_back (k);
-                }
                 auto& f0 = s.filterunit[0];
                 std::vector<KnobDef> quick { { [&f0] { return &f0.cutoff; }, "CUTOFF 1" }, { [&f0] { return &f0.resonance; }, "RESO 1" },
                                              { [&s] { return &s.wsunit.drive; }, "DRIVE" }, { [&s] { return &s.osc[0].pitch; }, "ACCORD 1" },
@@ -1396,16 +1825,30 @@ struct MS2Editor::Content : public juce::Component, public juce::DragAndDropCont
         for (auto* r : trackRows) r->refresh();
         if (! loopLevel.isMouseButtonDown()) loopLevel.setValue (proc.loops.masterLevel.load(), juce::dontSendNotification);
 
-        // séquenceur
-        recBtn.setToggleState (proc.seq.rec.load(), juce::dontSendNotification);
-        barsBox.setSelectedId (proc.seq.bars.load(), juce::dontSendNotification);
-        rateBox.setSelectedId (proc.seq.rate.load() + 1, juce::dontSendNotification);
-        if (! gateSlider.isMouseButtonDown()) gateSlider.setValue (proc.seq.gate.load() * 100.0, juce::dontSendNotification);
-        if (! swingSlider.isMouseButtonDown()) swingSlider.setValue (proc.seq.swing.load(), juce::dontSendNotification);
-        const int pat = proc.seq.data.currentPattern();
-        for (int p = 0; p < 8; ++p) patBtn[p].setToggleState (p == pat, juce::dontSendNotification);
-        if (stepGrid) stepGrid->refresh();
-        if (laneEditor) laneEditor->refresh();
+        // macros et bandeau Kinétakt
+        const bool slow = (slowTick++ % 15) == 0;
+        for (auto& c : macroCards) c->refresh (slow);
+        {
+            const auto& p = proc.kinetakt.modularProject();
+            const int len = p.patterns[(size_t) juce::jlimit (0, 15, p.sequence)].tracks[15].length;
+            const int pages = juce::jlimit (1, 4, (len + 15) / 16);
+            if (proc.seq.on.load() && ! strip->isMouseButtonDown())
+            {
+                const int head = proc.kinetaktHeads[15].load();
+                if (head >= 0 && head / 16 != strip->page && head / 16 < pages) strip->page = head / 16;   // la page suit la lecture
+            }
+            strip->page = juce::jmin (strip->page, pages - 1);
+            for (int q = 0; q < 4; ++q)
+            {
+                pageBtn[q].setEnabled (q < pages);
+                pageBtn[q].setToggleState (q == strip->page, juce::dontSendNotification);
+            }
+            liveBtn.setToggleState (proc.kinetaktLiveRecord.load(), juce::dontSendNotification);
+            const juce::String info = "SEQUENCE " + juce::String (p.sequence + 1) + "   //   " + juce::String (len) + " PAS"
+                                    + (p.songPlaying ? "   //   SONG EN LECTURE" : "");
+            if (info != stripInfo) { stripInfo = info; repaint (stripPanel); }
+        }
+        strip->refresh();
 
         // vumètre
         const float pk = proc.outPeak.exchange (0.0f);
@@ -1431,9 +1874,7 @@ struct MS2Editor::Content : public juce::Component, public juce::DragAndDropCont
     {
         const bool show = ! keyboard->isVisible();
         keyboard->setVisible (show);
-        stepGrid->setVisible (! show);
-        laneEditor->setVisible (! show);
-        for (auto* b : laneBtns) b->setVisible (! show);
+        strip->setVisible (! show);
         keysBtn.setToggleState (show, juce::dontSendNotification);
         if (show) keyboard->grabKeyboardFocus();
     }
@@ -1548,7 +1989,13 @@ struct MS2Editor::Content : public juce::Component, public juce::DragAndDropCont
 
         drawPanel (g, trackPanel, "PISTES   //   BOUCLES ET BOUNCE", Pal::violet);
         for (auto& p : panels) drawPanel (g, p.r, p.title, p.col);
-        drawPanel (g, seqPanel, "SEQUENCEUR", Pal::teal, proc.seq.on.load() ? "EN LECTURE" : "clic = pas   glisser = note   clic droit = effacer");
+        drawPanel (g, macroPanel, "MACROS   //   MANUEL, GESTE (REC), LFO, DESSIN", Pal::violet,
+                   "ASSIGNER puis tourner un potard = brancher   ...  = reglages   MIDI = apprendre un CC");
+        drawPanel (g, stripPanel, "KINETAKT   //   PISTE 16 : SYNTHE", Pal::teal,
+                   "clic = pas   glisser = note   Maj+glisser = velocite   molette = note (Maj = octave)");
+        g.setColour (Pal::dim);
+        g.setFont (Pal::mono (10.0f, true));
+        g.drawText (stripInfo, 640, 584, 620, 22, juce::Justification::centredRight);
 
         // vumètre (deux barres) à droite de l'en-tête
         {
@@ -1568,7 +2015,6 @@ struct MS2Editor::Content : public juce::Component, public juce::DragAndDropCont
         g.setFont (Pal::mono (10.0f));
         g.drawFittedText (bounceMsg.isNotEmpty() ? bounceMsg : "BOUNCE : le synthe (sans les pistes) vers la 1re piste vide, a la mesure suivante",
                           16, 388, 300, 24, juce::Justification::centredLeft, 2, 0.8f);
-        g.drawText ("VOIE", 332, 580, 26, 18, juce::Justification::centredLeft);
 
         if (flash.isNotEmpty())
         {
@@ -1615,6 +2061,12 @@ MS2Editor::~MS2Editor()
 void MS2Editor::setScale (float s)
 {
     setSize (juce::roundToInt (baseW * s), juce::roundToInt (baseH * s));
+}
+
+void MS2Editor::showKinetaktForSnapshot (bool show)
+{
+    content->showKinetakt (show);
+    content->refreshAll();
 }
 
 void MS2Editor::showPageForSnapshot (int family)

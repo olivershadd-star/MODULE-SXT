@@ -10,7 +10,7 @@ if(NOT CMAKE_BUILD_TYPE)
   set(CMAKE_BUILD_TYPE "Release" CACHE STRING "" FORCE)
 endif()
 
-project(MS2 VERSION 1.2.0 LANGUAGES C CXX ASM)
+project(MS2 VERSION 1.3.0 LANGUAGES C CXX ASM)
 
 set(MS2_BUILD 0 CACHE STRING "Numéro de build")
 
@@ -73,6 +73,10 @@ target_sources(MS2 PRIVATE
   Source/MS2Presets.cpp
   Source/MS2Sequencer.cpp
   Source/MS2Loops.cpp
+  Source/MS2Kinetakt.cpp
+  third_party/kinetakt/sequence_facade.cpp
+  third_party/kinetakt/sequence_helpers.cpp
+  third_party/kinetakt/ui.cpp
   Source/MS2Resource.cpp)
 
 
@@ -100,6 +104,10 @@ target_sources(MS2Tool PRIVATE
   Source/MS2Presets.cpp
   Source/MS2Sequencer.cpp
   Source/MS2Loops.cpp
+  Source/MS2Kinetakt.cpp
+  third_party/kinetakt/sequence_facade.cpp
+  third_party/kinetakt/sequence_helpers.cpp
+  third_party/kinetakt/ui.cpp
   Source/MS2Resource.cpp)
 target_compile_definitions(MS2Tool PRIVATE
   MS2_VERSION_TEXT="outil"
@@ -118,6 +126,17 @@ target_link_libraries(MS2Tool PRIVATE
   juce::juce_audio_processors)
 if(MS2_DEBUG_TOOL)
   target_compile_options(MS2Tool PRIVATE -g -O0)
+endif()
+
+
+# Kinétakt (séquenceur repris de MODULAR) : chaînes u8 écrites en char ordinaire
+foreach(t MS2 MS2Tool)
+  target_include_directories(${t} PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/third_party/kinetakt" "${CMAKE_CURRENT_SOURCE_DIR}/Source")
+endforeach()
+if(MSVC)
+  set_source_files_properties(third_party/kinetakt/ui.cpp third_party/kinetakt/sequence_facade.cpp third_party/kinetakt/sequence_helpers.cpp Source/MS2Kinetakt.cpp Source/MS2Editor.cpp PROPERTIES COMPILE_OPTIONS "/Zc:char8_t-")
+else()
+  set_source_files_properties(third_party/kinetakt/ui.cpp third_party/kinetakt/sequence_facade.cpp third_party/kinetakt/sequence_helpers.cpp Source/MS2Kinetakt.cpp Source/MS2Editor.cpp PROPERTIES COMPILE_OPTIONS "-fno-char8_t")
 endif()
 
 # ----------------------------------------------------------------------------

@@ -46,10 +46,11 @@ Clique sur le bouton vert **Télécharger** en haut de cette page. Dans « Asset
 | **MIXEUR / FM** | Niveaux, bruit coloré, deux ring mods, FM entre oscillateurs. |
 | **FILTRES / SATURATION** | 2 filtres (Ladder, OB-Xd, K35, Diode, Comb, Warp, Tri-pole…), 8 branchements, waveshaper, réinjection. |
 | **ENVELOPPES / JEU** | Volume et filtre ; poly / mono, glide, bend, dérive, vélocité, largeur. |
-| **LFO / SOURCES** | 6 LFO par note + 6 LFO de scène (formes, MSEG, enveloppe…), 28 sources à brancher sur les potards (clic droit), 6 macros. |
+| **LFO / SOURCES** | 6 LFO par note + 6 LFO de scène (formes, MSEG, enveloppe…), 28 sources à brancher sur les potards (clic droit). |
+| **8 MACROS** | Comme dans MODULAR : manuel, geste enregistré (REC) en boucle, LFO, dessin ; Min / Max ; MIDI appris ; ASSIGNER puis tourner les potards à piloter. |
 | **EFFETS** | 2 inserts + 2 globaux, une trentaine de types. |
 | **PISTES** | 8 boucles WAV / AIFF / FLAC calées sur le tempo (1 à 16 mesures), M, S, niveau ; BOUNCE du synthé (1, 2, 4, 8 mesures) vers la 1re piste vide ; COUPER SYNTHE. |
-| **SEQUENCEUR** | 16 à 64 pas, 8 motifs, REC, swing ; par pas : note, vélocité, durée, probabilité, glisse, MOD, décalage, répétition, condition. Il continue quand on change de son. |
+| **KINETAKT** | Le séquenceur de MODULAR (façon Elektron) : pistes 1-8 = boucles, piste 16 = synthé ; 16 séquences, 1 à 64 pas, verrous, conditions, scènes, LIVE REC ; page **SONG** pour l'arrangement. Il continue quand on change de son. |
 | **BANQUE** | Les 250 sons par famille, recherche, flèches haut / bas pour écouter le suivant. |
 
 Tous les réglages du moteur sont automatisables dans Ableton.
@@ -58,6 +59,7 @@ Tous les réglages du moteur sont automatisables dans Ableton.
 
 | Version | Contenu |
 |---|---|
+| **1.3.0** | **Repris de MODULAR** : les **8 macros** avec toutes leurs fonctions (geste REC, LFO, dessin, Min / Max, MIDI appris, ASSIGNER), le séquenceur **KINETAKT** (vue complète + bandeau de la piste synthé) à la place de l'ancien séquenceur, et sa page **SONG** pour l'arrangement. Les boucles 1-8 peuvent être déclenchées par les pas. Les anciens projets sont convertis. |
 | **1.2.0** | **8 pistes d'accompagnement + BOUNCE** (comme MODULAR), **COUPER SYNTHE**, **PLAY / STOP et tempo** en haut. **Séquenceur** : swing, décalage, répétitions et conditions par pas, éditeur des voies. **Interface resserrée** : logo ANKS, familles en onglets, petits potards, les 3 oscillateurs côte à côte, plus de bande de couleur. Les presets (SAVE) ne contiennent plus le motif ni les pistes ; le projet Ableton, si. |
 | **1.1.2** | **Oscillateurs 2 et 3** : ils étaient coupés dans le mixeur (réglage de départ de Surge). L'interrupteur **ACTIF / COUPE** est maintenant sur la page de chaque oscillateur, et toucher un niveau rallume la source coupée. L'Init a ses 3 oscillateurs actifs. |
 | **1.1.1** | **Corrections** : plus de plantage quand on change de son pendant que le séquenceur joue, et le séquenceur ne s'arrête plus. **Nouvelle interface** sur le modèle des machines ANKS Labs (familles, deux écrans, macros, sortie, séquenceur toujours visible), qui tient dans l'écran. **BANQUE** : familles, recherche, flèches pour écouter. |
@@ -73,7 +75,7 @@ Les versions 0.x restent téléchargeables dans *Releases*.
 
 ## Licence et crédits
 
-MODULE-SXT est un **logiciel libre sous licence GPL-3.0** (fichier [LICENSE](LICENSE)). Son moteur est **Surge XT** (Surge Synth Team, https://github.com/surge-synthesizer/surge), à l'origine créé par Claes Johanson / Vember Audio, avec ses bibliothèques (sst-filters, sst-waveshapers, sst-effects, Mutable Instruments Plaits et Clouds, Airwindows, LuaJIT…). MODULE-SXT utilise Surge XT 1.3.4 sans modification (seul un petit correctif de compilation : [surge-patch/surge-build.patch](surge-patch/surge-build.patch)).
+MODULE-SXT est un **logiciel libre sous licence GPL-3.0** (fichier [LICENSE](LICENSE)). Le séquenceur KINETAKT et les macros viennent de MODULAR (ANKS Labs) ; KINETAKT est sous **AGPL-3.0** ([third_party/kinetakt](third_party/kinetakt)). Son moteur est **Surge XT** (Surge Synth Team, https://github.com/surge-synthesizer/surge), à l'origine créé par Claes Johanson / Vember Audio, avec ses bibliothèques (sst-filters, sst-waveshapers, sst-effects, Mutable Instruments Plaits et Clouds, Airwindows, LuaJIT…). MODULE-SXT utilise Surge XT 1.3.4 sans modification (seul un petit correctif de compilation : [surge-patch/surge-build.patch](surge-patch/surge-build.patch)).
 
 ## Compiler soi-même
 

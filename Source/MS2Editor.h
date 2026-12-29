@@ -22,10 +22,11 @@ public:
     void paint (juce::Graphics&) override;
     void resized() override;
 
-    static constexpr int baseW = 1280, baseH = 660;
+    static constexpr int baseW = 1280, baseH = 720;
     void setScale (float s);
     void showPageForSnapshot (int family);         // captures pour la documentation
     void tickForTest() { timerCallback(); }       // outil de test
+    void showKinetaktForSnapshot (bool show);
 
     struct Content;
 

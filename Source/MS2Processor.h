@@ -9,6 +9,8 @@
 #include "SurgeSynthesizer.h"
 #include "MS2Sequencer.h"
 #include "MS2Loops.h"
+#include "MS2Macros.h"
+#include "../third_party/kinetakt/KinetaktCodec.h"
 #include <map>
 #include <array>
 
@@ -44,10 +46,11 @@ struct MS2MacroParam : public juce::RangedAudioParameter
     const juce::NormalisableRange<float>& getNormalisableRange() const override { return range; }
     MS2Processor& proc;
     int index;
+    std::atomic<float> manual { 0.0f };          // position du potard ; la sortie de la macro (mode, min / max) va au moteur
     juce::NormalisableRange<float> range { 0.0f, 1.0f };
 };
 
-class MS2Processor : public juce::AudioProcessor, public SurgeSynthesizer::PluginLayer
+class MS2Processor : public juce::AudioProcessor, public SurgeSynthesizer::PluginLayer, private juce::Timer
 {
 public:
     MS2Processor();
@@ -111,7 +114,34 @@ public:
     void loadAnyPreset (int globalIndex);                         // 0..usine-1 : sons MS2 ; ensuite : bibliothèque Surge
 
     // --- Séquenceur MS2, clavier à l'écran, contrôleur
-    MS2Sequencer seq;
+    MS2Sequencer seq;              // transport (PLAY / tempo) et anciens motifs (repris par Kinétakt)
+
+    // --- Kinétakt (séquenceur repris de MODULAR) : pistes 1 à 8 = boucles, piste 16 = synthé
+    lab::Engine kinetakt;                                        // l'édition (thread de l'interface)
+    std::atomic<int> kinetaktLiveTrack { 15 }, kinetaktSummaryPage { 0 };
+    std::atomic<bool> kinetaktLiveRecord { false }, kinetaktPadMode { false }, kinetaktRecordChanged { false };
+    std::array<std::atomic<int>, 16> kinetaktHeads {};
+    std::atomic<int> kinetaktSequence { 0 }, kinetaktSongPosition { -1 };
+    std::atomic<float> transportBeat { -1.0f };                  // position de lecture en temps (-1 à l'arrêt)
+    bool sequenceController (unsigned& packed);
+    void serviceSequence();
+    std::array<bool, 64> synthStepsOn() const;
+    void synthStripToggle (int step);                            // le bandeau du bas : piste synthé
+    void synthStripNote (int step, int note, int velocity);
+
+    // --- les 8 macros (MODULAR) : manuel / geste REC / LFO / dessin, Min / Max, MIDI appris
+    struct MacroInfo { anks::performance::Macro settings; float manual = 0, output = 0; };
+    MacroInfo macroInfo (int i) const;
+    void setMacro (int i, const anks::performance::Macro& m);
+    void recordMacro (int i);
+    void clearMacro (int i);
+    void learnMacro (int i) { midiLearn.store (midiLearn.load() == i ? -1 : i); }
+    int learningMacro() const { return midiLearn.load(); }
+    void setMacroDrawing (int i, const anks::performance::Drawing& d, bool activate);
+    void activateDrawing (int i, bool on);
+    juce::String macroTargetsText (int i) const;                // réglages modulés par la macro
+    juce::String macroName (int i) const;
+    void resetMacroDrivers();
     juce::MidiKeyboardState keyboardState;
     std::atomic<int> navAction { 0 };                            // 1 preset -, 2 preset +, 3 variation douce, 4 forte
     std::atomic<int> uiRevision { 0 };                           // incrémenté quand le son change (l'interface se relit)
@@ -140,6 +170,44 @@ public:
     std::atomic<float> outPeak { 0.0f };
 
 private:
+    void timerCallback() override;
+    void initKinetakt();
+    void convertOldSequence();
+    void kinetaktCommand (int action, int track, double v);
+    void kinetaktFeedback (lab::Snapshot& s);
+    void queueSequenceLive (int action, int track, double v);
+    void configureSequenceLoops (int pattern);
+    void applySequenceEvent (const anks::kinetakt::Event& e, juce::MidiBuffer& out);
+    bool routeSequenceMidi (const juce::MidiMessage& m, int offset);
+    void recordSequenceMidi (const juce::MidiMessage& m);
+    void processMacros (const juce::MidiBuffer& midi, bool play, double beat, int frames);
+    juce::ValueTree saveKinetakt();
+    bool readKinetakt (const juce::ValueTree& tree, anks::kinetakt::Project& p);
+    juce::ValueTree saveMacros() const;
+    void loadMacros (const juce::ValueTree& t);
+
+    anks::kinetakt::Exchange kinetaktExchange;
+    anks::kinetakt::Player kinetaktPlayer;
+    const anks::kinetakt::Project* kinetaktAudio = nullptr;
+    std::atomic<bool> kinetaktFinished { false };
+    std::atomic<juce::uint64> kinetaktSelectionSeen { 0 };
+    std::array<double, 8> kinetaktMacros {};
+    struct LiveEvent { int sequence = 0, step = 0; anks::kinetakt::Event event; };
+    std::array<LiveEvent, 256> kinetaktLive {}, kinetaktRecorded {};
+    std::array<unsigned, 256> kinetaktControllers {};
+    std::atomic<unsigned> liveWrite { 0 }, liveRead { 0 }, recordWrite { 0 }, recordRead { 0 }, controllerWrite { 0 }, controllerRead { 0 };
+    std::array<anks::kinetakt::Event, 4096> kinetaktEvents {};
+    std::array<bool, 128> seqHeld {};
+    double kinetaktMidiBeat = 0.0;
+    std::array<const float*, 8> waveformSource {};
+    juce::MidiBuffer seqMidi, workMidi;
+
+    std::array<anks::performance::Macro, 8> macroDrivers {};
+    mutable juce::SpinLock macroLock;
+    std::array<std::atomic<float>, 8> macroOut {}, midiValues {};
+    std::array<std::atomic<int>, 8> midiVersion {}, midiApplied {};
+    std::atomic<int> midiLearn { -1 };
+    double controlSeconds = 0.0;
     friend struct MS2HostParam;
     friend struct MS2MacroParam;
 
