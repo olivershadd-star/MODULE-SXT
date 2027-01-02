@@ -30,6 +30,7 @@ Clique sur le bouton vert **Télécharger** en haut de cette page. Dans « Asset
 |---|---|
 | `MODULE-SXT-Standalone-vX.exe` | **L'application autonome**, avec les 250 presets dedans. Tu la télécharges, tu la lances, rien à installer. |
 | `MODULE-SXT-vX-Windows.zip` | Le **plugin VST3** pour Ableton, avec l'application, un LISEZ-MOI, le mode d'emploi et la licence. |
+| `MODULE-SXT-MaschinePlus-Linux-x64.zip` | L'instrument pour la **Maschine+**, avec les 250 sons dedans. Installation et réglages : [docs/MASCHINE_PLUS.md](docs/MASCHINE_PLUS.md). |
 
 **Plugin dans Ableton**
 1. Télécharge `MODULE-SXT-vX-Windows.zip`, clic droit, *Extraire tout*.
@@ -59,6 +60,7 @@ Tous les réglages du moteur sont automatisables dans Ableton.
 
 | Version | Contenu |
 |---|---|
+| **1.3.1** | **MODULE-SXT sur la Maschine+** : le même moteur et les 250 sons, en instrument, joué par les pads et réglé par 15 pages de potards. Le son de la version Windows ne change pas. |
 | **1.3.0** | **Repris de MODULAR** : les **8 macros** avec toutes leurs fonctions (geste REC, LFO, dessin, Min / Max, MIDI appris, ASSIGNER), le séquenceur **KINETAKT** (vue complète + bandeau de la piste synthé) à la place de l'ancien séquenceur, et sa page **SONG** pour l'arrangement. Les boucles 1-8 peuvent être déclenchées par les pas. Les anciens projets sont convertis. |
 | **1.2.0** | **8 pistes d'accompagnement + BOUNCE** (comme MODULAR), **COUPER SYNTHE**, **PLAY / STOP et tempo** en haut. **Séquenceur** : swing, décalage, répétitions et conditions par pas, éditeur des voies. **Interface resserrée** : logo ANKS, familles en onglets, petits potards, les 3 oscillateurs côte à côte, plus de bande de couleur. Les presets (SAVE) ne contiennent plus le motif ni les pistes ; le projet Ableton, si. |
 | **1.1.2** | **Oscillateurs 2 et 3** : ils étaient coupés dans le mixeur (réglage de départ de Surge). L'interrupteur **ACTIF / COUPE** est maintenant sur la page de chaque oscillateur, et toucher un niveau rallume la source coupée. L'Init a ses 3 oscillateurs actifs. |

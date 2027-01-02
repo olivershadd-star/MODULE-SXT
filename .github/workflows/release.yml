@@ -11,6 +11,7 @@ permissions:
   contents: write
 jobs:
   release:
+    needs: maschine
     runs-on: windows-2022
     steps:
       - uses: actions/checkout@v4
@@ -59,15 +60,72 @@ jobs:
           cp MODE_D_EMPLOI.md "$D/MODE-D-EMPLOI.md"
           7z a "$D.zip" "$D" > /dev/null
           cp "$D/MODULE-SXT-Standalone.exe" "MODULE-SXT-Standalone-v$V.exe"
+      - uses: actions/download-artifact@v4
+        with:
+          name: MODULE-SXT-MaschinePlus
       - name: Publier
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           V="${{ github.event.inputs.version }}"
-          gh release create "v$V" "MODULE-SXT-v$V-Windows.zip" "MODULE-SXT-Standalone-v$V.exe" --title "MODULE-SXT v$V" --latest \
+          gh release create "v$V" "MODULE-SXT-v$V-Windows.zip" "MODULE-SXT-Standalone-v$V.exe" MODULE-SXT-MaschinePlus-Linux-x64.zip --title "MODULE-SXT v$V" --latest \
             --notes "## Quoi telecharger
+          - **MODULE-SXT-MaschinePlus-Linux-x64.zip** : l'instrument pour la Maschine+, avec les 250 sons dedans. Suis le LISEZ-MOI qu'il contient.
           - **MODULE-SXT-Standalone-v$V.exe** : l'application autonome, avec les 250 presets Surge dedans. Tu la telecharges, tu la lances, rien a installer.
           - **MODULE-SXT-v$V-Windows.zip** : le plugin VST3 pour Ableton (presets Surge dedans) + l'application autonome (copie le dossier MODULE-SXT.vst3 dans C:\\Program Files\\Common Files\\VST3, puis Rescan dans Ableton). Un LISEZ-MOI est dedans.
 
           Build ${{ github.run_number }}."
+
+  # MODULE-SXT pour la Maschine+ : construit d'abord, il sort dans la meme version que Windows.
+  maschine:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 60
+    steps:
+      - name: Recuperer les sources
+        uses: actions/checkout@v4
+        with:
+          submodules: recursive
+      - name: Outils de compilation Linux
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y g++-12 libfreetype6-dev libfontconfig1-dev libx11-dev libxrandr-dev \
+            libxinerama-dev libxcursor-dev libxext-dev libasound2-dev
+      - name: Compiler MODULE-SXT et executer ses tests
+        run: |
+          set -e
+          cmake -S Maschine -B build-maschine -DCMAKE_BUILD_TYPE=Release -DCMAKE_C_COMPILER=gcc-12 \
+            -DCMAKE_CXX_COMPILER=g++-12
+          cmake --build build-maschine --target test_maschine SxtMaschine_VST3 -j4
+          ctest --test-dir build-maschine --output-on-failure
+      - name: Verifier les regles de la Maschine+
+        run: |
+          set -e
+          curl -sL -o pv.zip https://github.com/Tracktion/pluginval/releases/latest/download/pluginval_Linux.zip
+          unzip -o -q pv.zip
+          bundle=build-maschine/SxtMaschine_artefacts/Release/VST3/MODULE-SXT.vst3
+          so="$bundle/Contents/x86_64-linux/MODULE-SXT.so"
+          glibc=$(objdump -T "$so" | grep -o 'GLIBC_[0-9.]*' | sort -uV | tail -1)
+          [ "$(printf '%s\nGLIBC_2.35\n' "$glibc" | sort -V | tail -1)" = "GLIBC_2.35" ]
+          if objdump -p "$so" | grep NEEDED | grep -qE 'libstdc\+\+|libasound|libjack|libcurl'; then
+            echo "Bibliotheque interdite"; exit 1
+          fi
+          ymm=$(objdump -d "$so" | grep -c '%ymm' || true)
+          [ "$ymm" = "0" ]
+          ./pluginval --strictness-level 8 --skip-gui-tests --validate-in-process --validate "$bundle"
+      - name: Preparer le ZIP Maschine+
+        run: |
+          set -e
+          version="${{ github.event.inputs.version }}"
+          stage="$RUNNER_TEMP/MODULE-SXT-MaschinePlus-$version"
+          mkdir -p "$stage/MODULE-SXT" Livraison
+          cp -r build-maschine/SxtMaschine_artefacts/Release/VST3/*.vst3 "$stage/MODULE-SXT/"
+          cp docs/MASCHINE_PLUS.md "$stage/LISEZ-MOI-MASCHINE-PLUS.md"
+          cp LICENSE "$stage/LICENCE-GPL3.txt"
+          (cd "$RUNNER_TEMP" && zip -qr "$GITHUB_WORKSPACE/Livraison/MODULE-SXT-MaschinePlus-Linux-x64.zip" \
+            "$(basename "$stage")")
+      - uses: actions/upload-artifact@v4
+        with:
+          name: MODULE-SXT-MaschinePlus
+          path: Livraison/*.zip
+          if-no-files-found: error
